@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 class SubagentDiagnostic:
     """Диагностика discovery: ошибка пропускает файл, warning оставляет каталог живым."""
 
-    severity: str
-    path: str
-    message: str
+    severity: str  # уровень: error или warning
+    path: str  # путь к файлу субагента
+    message: str  # текст диагностики
 
     def as_dict(self) -> dict[str, str]:
         """Отдаём диагностику в JSON-friendly виде для trace и CLI."""
@@ -27,26 +27,26 @@ class SubagentDiagnostic:
 class Subagent:
     """Один markdown-субагент: конфигурация из frontmatter и prompt из body."""
 
-    name: str
-    description: str
-    profile: str
-    tools: tuple[str, ...]
-    prompt: str
-    source: str
-    location: str
-    max_turns: int | None = None
-    context_max_tokens: int | None = None
-    metadata: dict[str, str] = field(default_factory=dict)
-    builtin: bool = False
-    override: bool = False
+    name: str  # имя субагента
+    description: str  # описание субагента
+    profile: str  # профиль записи: read-only или writable
+    tools: tuple[str, ...]  # разрешённые инструменты
+    prompt: str  # текст prompt из body
+    source: str  # источник: builtin или project
+    location: str  # путь к файлу
+    max_turns: int | None = None  # лимит ходов, если задан
+    context_max_tokens: int | None = None  # лимит контекста, если задан
+    metadata: dict[str, str] = field(default_factory=dict)  # доп. метаданные
+    builtin: bool = False  # встроенная роль
+    override: bool = False  # разрешено перекрытие
 
 
 @dataclass(frozen=True)
 class SubagentIndex:
     """Результат discovery: доступные субагенты и диагностика загрузки."""
 
-    subagents: dict[str, Subagent]
-    diagnostics: tuple[SubagentDiagnostic, ...] = ()
+    subagents: dict[str, Subagent]  # каталог субагентов по имени
+    diagnostics: tuple[SubagentDiagnostic, ...] = ()  # диагностика загрузки
 
     def names(self) -> list[str]:
         """Возвращаем имена субагентов в стабильном порядке для enum и CLI."""

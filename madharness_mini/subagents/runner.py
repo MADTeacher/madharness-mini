@@ -26,16 +26,20 @@ def run_subagent(
 ) -> dict[str, Any]:
     """Запускаем делегированный agent loop с локальным trace и своим allow-list."""
 
-    task = str(args.get("task") or "").strip()
+    task = str(args.get("task") or "").strip()  # задача субагента из аргументов
+    # пустая задача — сразу ошибка
     if not task:
         return fail("delegate_task", "empty subagent task", subagent=subagent.name)
-    requested_profile = str(args.get("profile") or "").strip()
+    requested_profile = str(args.get("profile") or "").strip()  # профиль, запрошенный родителем
+    # считаем итоговый allow-list tools
     try:
         allowed_tools = effective_tools(subagent, requested_profile)
     except RuntimeError as exc:
         return fail("delegate_task", str(exc), subagent=subagent.name)
+    # локальный trace субагента
     sub_trace = parent_trace.child("subagent", f"subagent-{subagent.name}")
-    trace_path = trace_path_for_observation(sub_trace.path, cfg.cwd)
+    trace_path = trace_path_for_observation(sub_trace.path, cfg.cwd)  # путь trace для observation
+    # пишем событие старта в родительский trace
     parent_trace.write(
         "subagent_started",
         name=subagent.name,
@@ -43,6 +47,7 @@ def run_subagent(
         trace_id=sub_trace.id,
         trace_path=trace_path,
     )
+    # запускаем делегированный loop
     try:
         loop_result = _run_subagent_loop(
             cfg,
@@ -54,6 +59,7 @@ def run_subagent(
             allowed_tools,
         )
     except RuntimeError as exc:
+        # фиксируем ошибку в trace и возвращаем fail
         parent_trace.write(
             "subagent_failed",
             name=subagent.name,
@@ -68,7 +74,8 @@ def run_subagent(
             subagent_trace_id=sub_trace.id,
             subagent_trace_path=trace_path,
         )
-    summary = summarize_subagent_trace(sub_trace.path)
+    summary = summarize_subagent_trace(sub_trace.path)  # сводка локальной трассы
+    # пишем событие завершения в trace
     parent_trace.write(
         "subagent_finished",
         name=subagent.name,
@@ -78,6 +85,7 @@ def run_subagent(
         turns=loop_result["turns"],
         trace_summary=summary["summary"],
     )
+    # общие поля для всех исходов
     base = {
         "subagent": subagent.name,
         "status": loop_result["status"],
@@ -87,6 +95,7 @@ def run_subagent(
         "trace_summary": summary["summary"],
         "changed_files": summary["changed_files"],
     }
+    # успешное завершение
     if loop_result["status"] == "done":
         return ok(
             "delegate_task",
@@ -94,6 +103,7 @@ def run_subagent(
             answer=loop_result["result"],
             **base,
         )
+    # субагент запросил ввод пользователя
     if loop_result["status"] == "needs_user_input":
         observation = loop_result.get("observation") or {}
         return ok(
@@ -104,6 +114,7 @@ def run_subagent(
             reason=observation.get("reason", ""),
             **base,
         )
+    # любой другой статус — неудача
     return fail(
         "delegate_task",
         str(loop_result["result"]),
@@ -122,14 +133,18 @@ def _run_subagent_loop(
 ) -> dict[str, Any]:
     """Готовим контекст и tools одного субагента, затем запускаем общий loop."""
 
+    # лимит контекста субагента
     context_max_tokens = subagent.context_max_tokens or int(
         cfg.data.get("subagent_context_max_tokens")
         or cfg.data.get("context_max_tokens", 60000)
     )
     delegated_task = task
+    # добавляем родительский контекст к задаче
     if parent_context:
         delegated_task = f"{task}\n\n# Parent context\n\n{parent_context}"
+    # базовый контекст из задачи
     context = base_context(cfg, delegated_task, max_tokens=context_max_tokens)
+    # добавляем prompt субагента как system-фрагмент
     context.add_fragment(
         ContextFragment(
             id=f"subagent:{subagent.name}",
@@ -139,6 +154,7 @@ def _run_subagent_loop(
             placement="system",
         )
     )
+    # реестр инструментов с allow-list
     registry = ToolRegistry(
         cfg,
         providers=[AskUserToolProvider()],
@@ -148,7 +164,9 @@ def _run_subagent_loop(
         write_scope_description=_subagent_write_scope_description(subagent),
     )
     try:
+        # лимит ходов субагента
         max_turns = subagent.max_turns or int(cfg.data.get("subagent_max_turns", 10))
+        # запускаем общий model loop
         return run_model_loop(
             client,
             trace,
@@ -158,13 +176,14 @@ def _run_subagent_loop(
             stop_on_tool_request=True,
         )
     finally:
-        registry.close()
+        registry.close()  # закрываем реестр в любом случае
 
 
 def _render_subagent_prompt(subagent: Subagent, allowed_tools: tuple[str, ...]) -> str:
     """Добавляем к prompt субагента его видимую конфигурацию."""
 
-    tools = ", ".join(allowed_tools) if allowed_tools else "none"
+    tools = ", ".join(allowed_tools) if allowed_tools else "none"  # список инструментов для показа
+    # собираем видимый prompt субагента
     return (
         f"# Subagent: {subagent.name}\n\n"
         f"description: {subagent.description}\n"
@@ -178,6 +197,7 @@ def _render_subagent_prompt(subagent: Subagent, allowed_tools: tuple[str, ...]) 
 def _subagent_writable_suffixes(subagent: Subagent) -> tuple[str, ...] | None:
     """Ограничиваем planner markdown-файлами с планом, не трогая остальные роли."""
 
+    # planner пишет только markdown-планы
     if subagent.name == "planner":
         return (".md",)
     return None
@@ -186,6 +206,7 @@ def _subagent_writable_suffixes(subagent: Subagent) -> tuple[str, ...] | None:
 def _subagent_write_scope_description(subagent: Subagent) -> str:
     """Даём инструментам понятное сообщение об ограничении записи."""
 
+    # сообщение об ограничении записи для planner
     if subagent.name == "planner":
         return "planner may write only Markdown plan files (.md)"
     return ""

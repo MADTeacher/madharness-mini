@@ -17,14 +17,16 @@ class OrchestratorToolProvider:
     """Добавляет родительскому агенту инструмент делегирования."""
 
     def __init__(self, index: SubagentIndex, runner: SubagentRunner):
-        self.index = index
-        self.runner = runner
+        self.index = index  # каталог субагентов
+        self.runner = runner  # callback запуска из loop.py
 
     def specs(self, ctx: ToolContext) -> Iterable[ToolSpec]:
         """Возвращаем delegate_task только если в каталоге есть субагенты."""
 
+        # без субагентов инструмент не регистрируем
         if not self.index.subagents:
             return []
+        # описываем delegate_task со списком ролей
         return [
             ToolSpec(
                 "delegate_task",
@@ -59,10 +61,12 @@ class OrchestratorToolProvider:
     def delegate(self, ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         """Находим субагента и передаём запуск callback из loop.py."""
 
-        name = str(args.get("subagent") or "").strip()
+        name = str(args.get("subagent") or "").strip()  # имя субагента из аргументов
         subagent = self.index.subagents.get(name)
+        # неизвестное имя — ошибка
         if not subagent:
             return fail("delegate_task", f"unknown subagent: {name}")
+        # передаём запуск callback из loop.py
         return self.runner(ctx, subagent, args)
 
 
@@ -72,6 +76,7 @@ class AskUserToolProvider:
     def specs(self, ctx: ToolContext) -> Iterable[ToolSpec]:
         """Возвращаем ask_user; allow-list registry сам решит, видит ли его роль."""
 
+        # описываем инструмент ask_user
         return [
             ToolSpec(
                 "ask_user",
@@ -103,10 +108,13 @@ class AskUserToolProvider:
 def ask_user(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     """Останавливаем дочерний loop и возвращаем вопрос родителю."""
 
+    # варианты ответа из аргументов
     options = args.get("options") or []
     if not isinstance(options, list):
         options = []
+    # чистим пробелы и пустые варианты
     cleaned_options = [str(item).strip() for item in options if str(item).strip()]
+    # формируем observation с просьбой ввода
     obs = ok(
         "ask_user",
         "user input requested",
@@ -115,6 +123,7 @@ def ask_user(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         options=cleaned_options[:3],
         reason=str(args.get("reason") or "").strip(),
     )
+    # останавливаем дочерний loop
     obs["_loop_stop"] = "needs_user_input"
     return obs
 
@@ -122,11 +131,14 @@ def ask_user(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 def effective_tools(subagent: Subagent, requested_profile: str = "") -> tuple[str, ...]:
     """Считаем итоговый allow-list tools с учётом безопасного downgrade."""
 
+    # профиль должен быть валидным
     if requested_profile and requested_profile not in {"read-only", "writable"}:
         raise RuntimeError(f"invalid requested profile: {requested_profile}")
+    # writable нельзя запросить для read-only роли
     if requested_profile == "writable" and subagent.profile != "writable":
         raise RuntimeError(f"subagent is not writable: {subagent.name}")
     tools = list(subagent.tools)
+    # read-only вырезает пишущие инструменты
     if requested_profile == "read-only":
         denied = {"apply_patch", "write_file", "run_shell"}
         tools = [name for name in tools if name not in denied]
@@ -141,6 +153,7 @@ def _delegate_description(index: SubagentIndex) -> str:
         "The subagent runs in its own context with its own local trace.",
         "Available subagents:",
     ]
+    # перечисляем доступных исполнителей
     for name in index.names():
         item = index.subagents[name]
         lines.append(f"- {item.name} ({item.profile}): {item.description}")
