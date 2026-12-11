@@ -193,7 +193,7 @@ class SubagentTests(HarnessTestCase):
         self.assertEqual(delegate_obs["changed_files"], ["subagent-result.txt"])
         self.assertEqual(delegate_obs["subagent_trace_id"], finished["trace_id"])
 
-    def test_orchestration_off_hides_delegate_task(self):
+    def test_delegate_task_is_always_available(self):
         cfg = self.make_cfg()
         seen_tool_names = []
 
@@ -203,75 +203,17 @@ class SubagentTests(HarnessTestCase):
             return {"choices": [{"message": {"content": "done"}}]}
 
         with patch("madharness_mini.loop.ModelClient.chat", side_effect=fake_chat):
-            result, trace_path = run_agent(
-                "обычная маленькая задача",
-                cfg,
-                orchestration_mode="off",
-            )
+            result, trace_path = run_agent("обычная маленькая задача", cfg)
 
         self.assertEqual(result, "done")
-        self.assertNotIn("delegate_task", seen_tool_names[0])
+        self.assertIn("delegate_task", seen_tool_names[0])
         events = [
             json.loads(line)
             for line in Path(trace_path).read_text(encoding="utf-8").splitlines()
         ]
-        mode = next(item for item in events if item["event"] == "orchestration_mode")
-        self.assertEqual(mode["configured"], "off")
-        self.assertEqual(mode["effective"], "off")
-
-    def test_requested_orchestration_only_appears_when_task_asks(self):
-        cfg = self.make_cfg()
-        seen_tool_names = []
-
-        def fake_chat(messages, tools=None):
-            names = self.tool_names(tools)
-            seen_tool_names.append(names)
-            return {"choices": [{"message": {"content": "done"}}]}
-
-        with patch("madharness_mini.loop.ModelClient.chat", side_effect=fake_chat):
-            run_agent("обычная маленькая задача", cfg, orchestration_mode="requested")
-            run_agent(
-                "используй субагентов для проверки",
-                cfg,
-                orchestration_mode="requested",
-            )
-
-        self.assertNotIn("delegate_task", seen_tool_names[0])
-        self.assertIn("delegate_task", seen_tool_names[1])
-
-    def test_required_orchestration_limits_parent_tools(self):
-        cfg = self.make_cfg()
-        seen_tool_names = []
-
-        def fake_chat(messages, tools=None):
-            names = self.tool_names(tools)
-            seen_tool_names.append(names)
-            system_text = "\n".join(
-                message.get("content") or ""
-                for message in messages
-                if message.get("role") == "system"
-            )
-            self.assertIn("Оркестрация обязательна", system_text)
-            return {"choices": [{"message": {"content": "done"}}]}
-
-        with patch("madharness_mini.loop.ModelClient.chat", side_effect=fake_chat):
-            result, trace_path = run_agent(
-                "длинная задача",
-                cfg,
-                orchestration_mode="required",
-            )
-
-        self.assertEqual(result, "done")
-        self.assertEqual(
-            set(seen_tool_names[0]),
-            {"list_files", "read_file", "search_code", "delegate_task"},
+        self.assertFalse(
+            any(item["event"] == "orchestration_mode" for item in events)
         )
-        events = [
-            json.loads(line)
-            for line in Path(trace_path).read_text(encoding="utf-8").splitlines()
-        ]
-        mode = next(item for item in events if item["event"] == "orchestration_mode")
-        self.assertEqual(mode["effective"], "required")
 
     def test_planner_can_request_user_input_through_delegate_task(self):
         cfg = self.make_cfg()

@@ -115,7 +115,7 @@ def ask_user(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         options=cleaned_options[:3],
         reason=str(args.get("reason") or "").strip(),
     )
-    obs["_subagent_stop"] = "needs_user_input"
+    obs["_loop_stop"] = "needs_user_input"
     return obs
 
 

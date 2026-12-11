@@ -155,7 +155,7 @@ def _run_subagent_loop(
             context,
             registry,
             max_turns,
-            stop_on_user_input=True,
+            stop_on_tool_request=True,
         )
     finally:
         registry.close()

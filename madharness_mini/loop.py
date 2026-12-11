@@ -23,11 +23,6 @@ from .skills import (
     find_explicit_skill_selection,
 )
 from .subagents import OrchestratorToolProvider, discover_subagents
-from .subagents.orchestration import (
-    parent_allowed_tools,
-    required_orchestration_fragment,
-    resolve_orchestration_mode,
-)
 from .subagents.runner import run_subagent
 from .tools import ToolRegistry
 from .trace import Trace
@@ -64,12 +59,7 @@ def ask(task: str, cfg: Config) -> tuple[str, Any]:
     return content, trace.path
 
 
-def run_agent(
-    task: str,
-    cfg: Config,
-    *,
-    orchestration_mode: str | None = None,
-) -> tuple[str, Any]:
+def run_agent(task: str, cfg: Config) -> tuple[str, Any]:
     """Агентский цикл до финального текста или исчерпания max_turns.
 
     Здесь остаётся сборка запуска: discovery расширений, registry инструментов
@@ -80,19 +70,6 @@ def run_agent(
     client = ModelClient(cfg)
     skill_index = discover_skills(cfg)
     subagent_index = discover_subagents(cfg)
-    orchestration = resolve_orchestration_mode(
-        cfg,
-        task,
-        override=orchestration_mode,
-    )
-    trace.write(
-        "orchestration_mode",
-        configured=orchestration["configured"],
-        effective=orchestration["effective"],
-        source=orchestration["source"],
-        requested_by_task=orchestration["requested_by_task"],
-        legacy_enabled=bool(cfg.data.get("orchestration_enabled", True)),
-    )
     trace.write(
         "skills_discovered",
         count=len(skill_index.skills),
@@ -122,19 +99,18 @@ def run_agent(
     else:
         context_providers.append(SkillCatalogProvider(skill_index, cfg.root))
         tool_providers.append(SkillToolProvider(skill_runtime))
-    if orchestration["effective"] != "off":
-        tool_providers.append(
-            OrchestratorToolProvider(
-                subagent_index,
-                lambda _tool_ctx, subagent, args: run_subagent(
-                    cfg,
-                    client,
-                    trace,
-                    subagent,
-                    args,
-                ),
-            )
+    tool_providers.append(
+        OrchestratorToolProvider(
+            subagent_index,
+            lambda _tool_ctx, subagent, args: run_subagent(
+                cfg,
+                client,
+                trace,
+                subagent,
+                args,
+            ),
         )
+    )
     tool_providers.append(McpToolProvider())
 
     tools_registry = ToolRegistry(
@@ -142,12 +118,9 @@ def run_agent(
         providers=tool_providers,
         trace=trace,
         skill_runtime=skill_runtime,
-        allowed_tools=parent_allowed_tools(orchestration["effective"]),
     )
     try:
         context = base_context(cfg, task, providers=context_providers)
-        if orchestration["effective"] == "required":
-            context.add_fragment(required_orchestration_fragment())
         for name in explicit_skills.names:
             obs = skill_runtime.activate(name, "explicit")
             if not obs.get("ok"):

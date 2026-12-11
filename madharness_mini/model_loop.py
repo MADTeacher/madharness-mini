@@ -51,7 +51,7 @@ def run_model_loop(
     tools_registry: ToolRegistry,
     max_turns: int,
     *,
-    stop_on_user_input: bool = False,
+    stop_on_tool_request: bool = False,
 ) -> dict[str, Any]:
     """Ведём модель через ходы assistant/tool до финального результата."""
 
@@ -101,10 +101,10 @@ def run_model_loop(
                 name, args = "tool_call", {}
                 obs = fail(name, f"invalid tool call: {exc}")
             followup_messages = obs.pop("_followup_messages", [])
-            subagent_stop = obs.pop("_subagent_stop", "")
+            loop_stop = obs.pop("_loop_stop", "")
             apply_hidden_observation_effects(context, trace, obs)
             trace.write("tool_observation", tool=name, args=args, observation=obs)
-            if stop_on_user_input and subagent_stop == "needs_user_input":
+            if stop_on_tool_request and loop_stop == "needs_user_input":
                 trace.write(
                     "session_end",
                     result=f"needs_user_input: {obs.get('question', '')}",

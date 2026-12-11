@@ -49,33 +49,6 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("ask")
     p.add_argument("task")
     p = sub.add_parser("run")
-    orchestration = p.add_mutually_exclusive_group()
-    orchestration.add_argument(
-        "--orchestration",
-        choices=("off", "requested", "auto", "required"),
-        help="Переопределить режим субагентской оркестрации для этого запуска.",
-    )
-    orchestration.add_argument(
-        "--no-orchestrate",
-        action="store_const",
-        const="off",
-        dest="orchestration",
-        help="Не показывать ведущему агенту delegate_task.",
-    )
-    orchestration.add_argument(
-        "--orchestrate",
-        action="store_const",
-        const="auto",
-        dest="orchestration",
-        help="Сделать delegate_task доступным ведущему агенту.",
-    )
-    orchestration.add_argument(
-        "--orchestrate-required",
-        action="store_const",
-        const="required",
-        dest="orchestration",
-        help="Строгий режим: ведущий агент координирует работу через субагентов.",
-    )
     p.add_argument("task")
     p = sub.add_parser("init")
     p.add_argument("--model")
@@ -130,11 +103,7 @@ def main(argv: list[str] | None = None) -> None:
             print(result)
             print(f"\nTrace: {trace}", file=sys.stderr)
         elif args.cmd == "run":
-            result, trace = run_agent(
-                args.task,
-                cfg,
-                orchestration_mode=args.orchestration,
-            )
+            result, trace = run_agent(args.task, cfg)
             print(result)
             print(f"\nTrace: {trace}", file=sys.stderr)
         elif args.cmd == "skills":
