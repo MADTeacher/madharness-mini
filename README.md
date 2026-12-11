@@ -1,19 +1,23 @@
 # madharness-mini
 
-> Учебная ветка: `06-subagents`
+> Учебная ветка: `07-hooks`
 >
-> В этой ветке parent agent получает инструмент `delegate_task`, запускает
-> встроенные или project-local роли, передаёт им ограниченный набор tools и
-> получает отдельные дочерние trace-файлы.
+> Тема главы: lifecycle hooks как проектный слой аудита и блокировки действий
+> агента.
+>
+> В этой точке harness умеет читать `.madharness-mini/hooks.json`, отправлять
+> JSON-события локальным command hooks, писать hook-аудит в trace и блокировать
+> `before_tool_call` до запуска handler-а. Компактные субагенты из предыдущей
+> ветки сохранены: `delegate_task`, `ask_user` и дочерние traces работают как
+> раньше.
 >
 > Лабораторные работы: [LABS.md](LABS.md)
-> Предыдущая ветка: `05-mcp`
-> Следующая ветка: `07-hooks`
+> Предыдущая ветка: `06-subagents`
 
 `madharness-mini` — учебный минималистичный харнесс для работы кодирующего
-ИИ-агента с локальным программным продуктом. Эта ветка показывает, как один
-agent loop можно переиспользовать для запуска ролей субагентов, не добавляя
-внешних runtime-зависимостей.
+ИИ-агента с локальным программным продуктом. Эта ветка показывает полный набор
+механизмов: workspace tools, проектные инструкции, context layer, Agent Skills,
+MCP, субагентов и hooks.
 
 Проект написан для Python 3.13+ и использует OpenAI-совместимый API
 `/chat/completions`.
@@ -28,10 +32,10 @@ agent loop можно переиспользовать для запуска р�
 - встроенные роли `researcher`, `planner`, `implementer`, `reviewer`;
 - project-local субагенты в `.madharness-mini/subagents/<name>.md`;
 - инструменты `delegate_task` для ведущего агента и `ask_user` для ролей, которые его перечисляют;
-- отдельные дочерние traces для запусков субагентов.
-
-В этой ветке ещё нет hooks. Здесь важны роли, profiles, allow-list tools и
-передача результата обратно parent agent.
+- отдельные дочерние traces для запусков субагентов;
+- lifecycle hooks из `.madharness-mini/hooks.json`;
+- redaction payload перед передачей hook-команде;
+- блокировка tool call через `before_tool_call`.
 
 ## Быстрый запуск
 
@@ -50,6 +54,12 @@ madharness-mini init \
   --api-key "ключ-доступа-openrouter"
 ```
 
+Запустите агентский режим:
+
+```bash
+madharness-mini run "Найди команду для запуска тестов и объясни, что она проверяет"
+```
+
 ## Делегирование субагентам
 
 Инструмент `delegate_task` доступен ведущему агенту в каждом запуске `run`,
@@ -62,6 +72,37 @@ madharness-mini init \
 madharness-mini subagents list
 madharness-mini subagents validate
 ```
+
+## Минимальный hook
+
+Создайте `.madharness-mini/hooks.json`:
+
+```json
+{
+  "hooks": [
+    {
+      "id": "deny-shell",
+      "event": "before_tool_call",
+      "match": { "tool": "run_shell" },
+      "command": "python3",
+      "args": ["scripts/hooks/deny_shell.py"],
+      "cwd": ".",
+      "timeout_seconds": 3
+    }
+  ]
+}
+```
+
+Hook-команда получает событие в stdin. Если она печатает:
+
+```json
+{ "ok": false, "block": "shell запрещён правилами проекта" }
+```
+
+handler инструмента не запускается, а модель получает обычное fail-observation.
+Остальные события нужны для аудита и диагностики; блокировать действие может
+только `before_tool_call`. Если `.madharness-mini/hooks.json` отсутствует, hooks
+выключены и запуск ведёт себя как в предыдущей ветке.
 
 ## Project-local субагент
 
@@ -92,6 +133,7 @@ max_turns: 10
 - [Agent Skills](docs/agent-skills.md)
 - [MCP](docs/mcp.md)
 - [Субагенты](docs/subagents.md)
+- [Hooks](docs/hooks.md)
 - [Инструмент apply_patch](docs/apply-patch.md)
 
 ## Разработка самого проекта
@@ -108,12 +150,8 @@ uv run -m unittest discover -s tests
 ```bash
 uv run madharness-mini subagents list
 uv run madharness-mini subagents validate
+uv run madharness-mini run "Объясни, какие hooks подключены в этом проекте"
 ```
-
-## Что дальше
-
-Следующая ветка `07-hooks` добавляет lifecycle hooks: локальные команды проекта
-смогут наблюдать события harness и блокировать tool call до выполнения.
 
 ## Лицензирование
 
