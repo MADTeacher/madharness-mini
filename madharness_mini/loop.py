@@ -95,9 +95,14 @@ def run_agent(task: str, cfg: Config) -> tuple[str, Any]:
     context_providers: list[ContextProvider] = []
     tool_providers = []
     if explicit_skills.names:
-        trace.write("skills_auto_selection_disabled", reason="explicit skill marker")
+        trace.write(
+            "skills_auto_selection_disabled",
+            reason="explicit skill marker",
+        )
     else:
-        context_providers.append(SkillCatalogProvider(skill_index, cfg.root))
+        context_providers.append(
+            SkillCatalogProvider(skill_index, cfg.root),
+        )
         tool_providers.append(SkillToolProvider(skill_runtime))
     tool_providers.append(
         OrchestratorToolProvider(
