@@ -17,7 +17,7 @@ madharness_mini/prompts/subagents
 | Роль | Профиль | Tools | Для чего нужна |
 | --- | --- | --- | --- |
 | `researcher` | `read-only` | `list_files`, `read_file`, `search_code` | Найти факты в проекте перед планированием или правкой. |
-| `planner` | `writable` | `list_files`, `read_file`, `search_code`, `apply_patch`, `write_file`, `ask_user` | Вести markdown-файл плана, разобрать неоднозначную задачу и при необходимости напрямую спросить пользователя. |
+| `planner` | `writable` | `list_files`, `read_file`, `search_code`, `apply_patch`, `write_file` | Вести markdown-файл плана, разобрать неоднозначную задачу и перечислить открытые вопросы. |
 | `implementer` | `writable` | `list_files`, `read_file`, `search_code`, `apply_patch`, `write_file`, `run_shell` | Внести кодовые изменения и запустить безопасную проверку. |
 | `reviewer` | `read-only` | `list_files`, `read_file`, `search_code` | Проверить изменение или план на баги, регрессии и тестовые пробелы. |
 
@@ -36,7 +36,7 @@ madharness_mini/prompts/subagents
 name: test-writer
 description: Пишет минимальные unittest для изменённого кода.
 profile: writable
-tools: ["list_files", "read_file", "search_code", "apply_patch", "write_file", "run_shell", "ask_user"]
+tools: ["list_files", "read_file", "search_code", "apply_patch", "write_file", "run_shell"]
 max_turns: 10
 context_max_tokens: 30000
 ---
@@ -89,21 +89,9 @@ tools: ["list_files", "read_file", "search_code"]
 
 Нормальный результат planner — markdown-план, решение, вопросы и `next_steps` для implementer. Полноценную реализацию должен делать `implementer` или ведущий агент.
 
+Интерактивного инструмента вопросов у субагента нет. Если не хватает данных, он перечисляет открытые вопросы и допущения в финальном ответе, а ведущий агент решает, что делать дальше.
+
 Ведущий агент может попросить writable-субагента запуститься как `read-only`. Такой downgrade убирает потенциально пишущие tools: `apply_patch`, `write_file`, `run_shell`. Обратный upgrade запрещён: `read-only` роль нельзя сделать writable через аргументы `delegate_task`.
-
-## `ask_user`
-
-`ask_user` доступен только внутри субагента, если имя инструмента указано в `tools`. Он не читает stdin и не открывает интерактивный prompt. Вместо этого субагент завершает текущую делегацию со статусом `needs_user_input`, а основной `run` сразу завершается прямым вопросом пользователю.
-
-Так вопрос остаётся видимым в trace, а планировочный режим не превращается в молчаливое гадание ведущей модели.
-
-Пример ожидаемого поведения:
-
-```text
-planner -> ask_user(question="Какой API оставить публичным?", options=["A", "B"])
-delegate_task -> status: needs_user_input
-madharness-mini run -> печатает вопрос пользователю и завершает текущий запуск
-```
 
 ## Делегация
 
@@ -122,9 +110,8 @@ Observation `delegate_task` содержит:
 
 | Поле | Смысл |
 | --- | --- |
-| `status` | `done`, `needs_user_input` или ошибка. |
+| `status` | `done` или ошибка. |
 | `answer` | Финальный ответ субагента, если он завершился успешно. |
-| `question` | Вопрос для пользователя, если статус `needs_user_input`. |
 | `changed_files` | Пути, которые субагент изменил через `write_file` или `apply_patch`. |
 | `trace_summary` | Краткая сводка дочерней трассы. |
 | `subagent_trace_id` | Идентификатор локального trace субагента. |
@@ -139,7 +126,6 @@ subagents_discovered
 subagent_started
 subagent_finished
 subagent_failed
-user_input_requested
 ```
 
 Полный ход субагента пишется в отдельный файл:

@@ -8,8 +8,7 @@
 > В этой точке harness умеет читать `.madharness-mini/hooks.json`, отправлять
 > JSON-события локальным command hooks, писать hook-аудит в trace и блокировать
 > `before_tool_call` до запуска handler-а. Компактные субагенты из предыдущей
-> ветки сохранены: `delegate_task`, `ask_user` и дочерние traces работают как
-> раньше.
+> ветки сохранены: `delegate_task` и дочерние traces работают как раньше.
 >
 > Лабораторные работы: [LABS.md](LABS.md)
 > Предыдущая ветка: `06-subagents`
@@ -31,7 +30,7 @@ MCP, субагентов и hooks.
 - stdio MCP tools через `.madharness-mini/mcp.json`;
 - встроенные роли `researcher`, `planner`, `implementer`, `reviewer`;
 - project-local субагенты в `.madharness-mini/subagents/<name>.md`;
-- инструменты `delegate_task` для ведущего агента и `ask_user` для ролей, которые его перечисляют;
+- инструмент `delegate_task` для ведущего агента;
 - отдельные дочерние traces для запусков субагентов;
 - lifecycle hooks из `.madharness-mini/hooks.json`;
 - redaction payload перед передачей hook-команде;
@@ -113,13 +112,13 @@ handler инструмента не запускается, а модель по
 name: test-writer
 description: Пишет минимальные unittest для изменённого кода.
 profile: writable
-tools: ["list_files", "read_file", "search_code", "apply_patch", "write_file", "run_shell", "ask_user"]
+tools: ["list_files", "read_file", "search_code", "apply_patch", "write_file", "run_shell"]
 max_turns: 10
 ---
 
 Ты субагент test-writer.
 Пиши маленькие тесты рядом с существующими tests.
-Если не хватает требований, задай один короткий вопрос через ask_user.
+Если не хватает требований, перечисли открытые вопросы в плане и финальном ответе.
 ```
 
 `profile` не выдаёт полномочия сам по себе. Фактический набор доступных tools

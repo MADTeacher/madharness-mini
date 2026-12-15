@@ -1,4 +1,4 @@
-"""Tool providers для родительской делегации и вопросов пользователю."""
+"""Инструмент делегирования из родительского агента субагентам."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 from ..tools.context import ToolContext
 from ..tools.specs import ToolSpec
-from ..utils import fail, obj, ok, strp
+from ..utils import fail, obj, strp
 from .types import Subagent, SubagentIndex
 
 SubagentRunner = Callable[[ToolContext, Subagent, dict[str, Any]], dict[str, Any]]
@@ -68,64 +68,6 @@ class OrchestratorToolProvider:
             return fail("delegate_task", f"unknown subagent: {name}")
         # передаём запуск callback из loop.py
         return self.runner(ctx, subagent, args)
-
-
-class AskUserToolProvider:
-    """Добавляет субагенту tool для контролируемого вопроса пользователю."""
-
-    def specs(self, ctx: ToolContext) -> Iterable[ToolSpec]:
-        """Возвращаем ask_user; allow-list registry сам решит, видит ли его роль."""
-
-        # описываем инструмент ask_user
-        return [
-            ToolSpec(
-                "ask_user",
-                "Ask the parent agent to stop this delegation and ask the user a concise question.",
-                obj(
-                    {
-                        "question": strp(
-                            req=True,
-                            desc="Short question the parent should ask the user.",
-                        ),
-                        "options": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "default": [],
-                            "description": "Optional 2-3 short options when choices are clear.",
-                        },
-                        "reason": strp(
-                            "",
-                            "Why the answer is needed before continuing.",
-                        ),
-                    },
-                    ["question"],
-                ),
-                ask_user,
-            )
-        ]
-
-
-def ask_user(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    """Останавливаем дочерний loop и возвращаем вопрос родителю."""
-
-    # варианты ответа из аргументов
-    options = args.get("options") or []
-    if not isinstance(options, list):
-        options = []
-    # чистим пробелы и пустые варианты
-    cleaned_options = [str(item).strip() for item in options if str(item).strip()]
-    # формируем observation с просьбой ввода
-    obs = ok(
-        "ask_user",
-        "user input requested",
-        status="needs_user_input",
-        question=str(args.get("question") or "").strip(),
-        options=cleaned_options[:3],
-        reason=str(args.get("reason") or "").strip(),
-    )
-    # останавливаем дочерний loop
-    obs["_loop_stop"] = "needs_user_input"
-    return obs
 
 
 def effective_tools(subagent: Subagent, requested_profile: str = "") -> tuple[str, ...]:

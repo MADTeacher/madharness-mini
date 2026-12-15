@@ -52,7 +52,6 @@ def run_model_loop(
     tools_registry: ToolRegistry,
     max_turns: int,
     *,
-    stop_on_tool_request: bool = False,
     hooks: HookManager | None = None,
     kind: str = "run",
 ) -> dict[str, Any]:
@@ -151,7 +150,6 @@ def run_model_loop(
                 name, args = "tool_call", {}
                 obs = fail(name, f"invalid tool call: {exc}")
             followup_messages = obs.pop("_followup_messages", [])
-            loop_stop = obs.pop("_loop_stop", "")
             apply_hidden_observation_effects(context, trace, obs)
             trace.write("tool_observation", tool=name, args=args, observation=obs)
             emit_hook(
@@ -165,56 +163,7 @@ def run_model_loop(
                     "observation": obs,
                 },
             )
-            if stop_on_tool_request and loop_stop == "needs_user_input":
-                trace.write(
-                    "session_end",
-                    result=f"needs_user_input: {obs.get('question', '')}",
-                )
-                emit_hook(
-                    hooks,
-                    "session_end",
-                    kind=kind,
-                    data={
-                        "status": "needs_user_input",
-                        "turns": turn + 1,
-                        "result_preview": str(obs.get("question", ""))[:1000],
-                    },
-                )
-                return {
-                    "status": "needs_user_input",
-                    "result": obs.get("question", ""),
-                    "observation": obs,
-                    "turns": turn + 1,
-                }
             context.record_tool_result(call, obs, followup_messages)
-            if is_parent_user_input_request(obs):
-                result = render_user_input_request(obs)
-                trace.write(
-                    "user_input_requested",
-                    subagent=obs.get("subagent", ""),
-                    question=obs.get("question", ""),
-                    options=obs.get("options", []),
-                    reason=obs.get("reason", ""),
-                    subagent_trace_id=obs.get("subagent_trace_id", ""),
-                    subagent_trace_path=obs.get("subagent_trace_path", ""),
-                )
-                trace.write("session_end", result=result)
-                emit_hook(
-                    hooks,
-                    "session_end",
-                    kind=kind,
-                    data={
-                        "status": "needs_user_input",
-                        "turns": turn + 1,
-                        "result_preview": result[:1000],
-                    },
-                )
-                return {
-                    "status": "needs_user_input",
-                    "result": result,
-                    "observation": obs,
-                    "turns": turn + 1,
-                }
     result = "Agent stopped: max_turns exceeded."
     trace.write("session_end", result=result)
     emit_hook(
@@ -295,39 +244,6 @@ def apply_hidden_observation_effects(
     skill_event = observation.pop("_skill_event", None)
     if skill_event:
         trace.write("skill_activated", **skill_event)
-
-
-def is_parent_user_input_request(observation: dict[str, Any]) -> bool:
-    """Понимаем, что делегация просит остановить `run` и спросить пользователя."""
-
-    return (
-        observation.get("tool") == "delegate_task"
-        and observation.get("status") == "needs_user_input"
-        and bool(str(observation.get("question") or "").strip())
-    )
-
-
-def render_user_input_request(observation: dict[str, Any]) -> str:
-    """Печатаем вопрос субагента напрямую пользователю без ещё одного model call."""
-
-    subagent = str(observation.get("subagent") or "subagent").strip()
-    question = str(observation.get("question") or "").strip()
-    reason = str(observation.get("reason") or "").strip()
-    options = observation.get("options") or []
-    lines = [f"{subagent} просит уточнение:", "", question]
-    cleaned_options = [str(item).strip() for item in options if str(item).strip()]
-    if cleaned_options:
-        lines.extend(["", "Варианты:"])
-        lines.extend(f"{index}. {item}" for index, item in enumerate(cleaned_options, 1))
-    if reason:
-        lines.extend(["", f"Причина: {reason}"])
-    lines.extend(
-        [
-            "",
-            "Ответьте на вопрос и повторите команду `run` с выбранным решением в задаче.",
-        ]
-    )
-    return "\n".join(lines)
 
 
 def safe_context_report(context: ContextManager) -> dict[str, Any]:
