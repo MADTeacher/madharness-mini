@@ -13,7 +13,7 @@ from ..tools import ToolRegistry
 from ..trace import Trace
 from ..utils import fail, ok
 from .runtime import summarize_subagent_trace, trace_path_for_observation
-from .tools import AskUserToolProvider, effective_tools
+from .tools import effective_tools
 from .types import Subagent
 
 
@@ -103,17 +103,6 @@ def run_subagent(
             answer=loop_result["result"],
             **base,
         )
-    # субагент запросил ввод пользователя
-    if loop_result["status"] == "needs_user_input":
-        observation = loop_result.get("observation") or {}
-        return ok(
-            "delegate_task",
-            f"{subagent.name} needs user input",
-            question=observation.get("question", ""),
-            options=observation.get("options", []),
-            reason=observation.get("reason", ""),
-            **base,
-        )
     # любой другой статус — неудача
     return fail(
         "delegate_task",
@@ -157,7 +146,6 @@ def _run_subagent_loop(
     # реестр инструментов с allow-list
     registry = ToolRegistry(
         cfg,
-        providers=[AskUserToolProvider()],
         trace=trace,
         allowed_tools=allowed_tools,
         writable_suffixes=_subagent_writable_suffixes(subagent),
@@ -173,7 +161,6 @@ def _run_subagent_loop(
             context,
             registry,
             max_turns,
-            stop_on_tool_request=True,
         )
     finally:
         registry.close()  # закрываем реестр в любом случае

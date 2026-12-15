@@ -29,7 +29,6 @@
 7. При `delegate_task` запускается дочерний loop с отдельным context, role
    prompt, allow-list tools и локальным trace.
 8. Результат субагента возвращается parent как observation.
-9. Если субагент вызвал `ask_user`, основной `run` печатает вопрос и завершается.
 
 ## Границы субагентов
 
@@ -43,4 +42,4 @@
 ## Тестовое покрытие
 
 Основные сценарии лежат в `tests/test_subagents.py`: loader, validation,
-delegation, role tools, `ask_user` и дочерние traces.
+delegation, role tools и дочерние traces.

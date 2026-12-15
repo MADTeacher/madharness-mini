@@ -27,7 +27,7 @@ agent loop можно переиспользовать для запуска р�
 - stdio MCP tools через `.madharness-mini/mcp.json`;
 - встроенные роли `researcher`, `planner`, `implementer`, `reviewer`;
 - project-local субагенты в `.madharness-mini/subagents/<name>.md`;
-- инструменты `delegate_task` для ведущего агента и `ask_user` для ролей, которые его перечисляют;
+- инструмент `delegate_task` для ведущего агента;
 - отдельные дочерние traces для запусков субагентов.
 
 В этой ветке ещё нет hooks. Здесь важны роли, profiles, allow-list tools и
@@ -72,13 +72,13 @@ madharness-mini subagents validate
 name: test-writer
 description: Пишет минимальные unittest для изменённого кода.
 profile: writable
-tools: ["list_files", "read_file", "search_code", "apply_patch", "write_file", "run_shell", "ask_user"]
+tools: ["list_files", "read_file", "search_code", "apply_patch", "write_file", "run_shell"]
 max_turns: 10
 ---
 
 Ты субагент test-writer.
 Пиши маленькие тесты рядом с существующими tests.
-Если не хватает требований, задай один короткий вопрос через ask_user.
+Если не хватает требований, перечисли открытые вопросы в плане и финальном ответе.
 ```
 
 `profile` не выдаёт полномочия сам по себе. Фактический набор доступных tools
