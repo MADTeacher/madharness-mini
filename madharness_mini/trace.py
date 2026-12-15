@@ -1,4 +1,4 @@
-"""JSONL-трассы запусков ask/run и команда trace для просмотра."""
+"""JSONL-трассы запусков `ask` и `run` и команда `trace` для просмотра."""
 
 import json
 import time
@@ -36,20 +36,21 @@ class Trace:
         self.write("session_start", **data)
 
     def write(self, event: str, **data: Any) -> None:
-        """Дописываем одно событие в конец JSONL (модель, tool, конец сессии)."""
+        """Дописываем одно событие в конец JSONL: модель, инструмент, конец сессии."""
 
         record = {"ts": time.time(), "event": event, **data}
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def child(self, kind: str, label: str) -> "Trace":
-        """Создаём локальную трассу дочернего запуска и связываем её с parent id."""
+        """Создаем локальную дочернюю трассу и связываем ее
+        с родительским идентификатором."""
 
         return Trace(self.cfg, kind, parent_id=self.id, label=label)
 
 
 def summarize_trace(cfg: Config, trace_id: str) -> str:
-    """Текстовая сводка для CLI: путь, число событий, tool calls, итог.
+    """Текстовая сводка для CLI: путь, число событий, вызовы инструментов, итог.
 
     trace_id может быть префиксом имени файла в каталоге traces/.
     """
@@ -131,7 +132,8 @@ def _summarize_context_report(report: dict[str, Any]) -> str:
 
 
 def _resolve_trace_path(cfg: Config, trace_id: str) -> Path:
-    """Сначала ищем точное имя trace, чтобы parent id не открывал child trace."""
+    """Сначала ищем точное имя трассы, чтобы по идентификатору родителя
+    не открылась дочерняя трасса."""
 
     traces_dir = cfg.state_dir.joinpath("traces")
     normalized = trace_id[:-6] if trace_id.endswith(".jsonl") else trace_id
@@ -145,7 +147,7 @@ def _resolve_trace_path(cfg: Config, trace_id: str) -> Path:
 
 
 def _safe_trace_label(value: str) -> str:
-    """Делаем label безопасной частью имени файла trace."""
+    """Делаем метку безопасной частью имени файла трассы."""
 
     cleaned = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "-" for ch in value)
     cleaned = "-".join(part for part in cleaned.split("-") if part)

@@ -46,10 +46,9 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(prog="madharness-mini")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("ask")
-    p.add_argument("task")
-    p = sub.add_parser("run")
-    p.add_argument("task")
+    for name in ("ask", "run"):
+        p = sub.add_parser(name)
+        p.add_argument("task")
     p = sub.add_parser("init")
     p.add_argument("--model")
     p.add_argument("--base-url")
@@ -64,7 +63,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("name")
     skills_sub.add_parser("validate")
     subagents = sub.add_parser("subagents")
-    subagents_sub = subagents.add_subparsers(dest="subagents_cmd", required=True)
+    subagents_sub = subagents.add_subparsers(
+        dest="subagents_cmd",
+        required=True,
+    )
     subagents_sub.add_parser("list")
     p = subagents_sub.add_parser("show")
     p.add_argument("name")
@@ -107,16 +109,32 @@ def main(argv: list[str] | None = None) -> None:
             print(result)
             print(f"\nTrace: {trace}", file=sys.stderr)
         elif args.cmd == "skills":
-            print(skills_command(cfg, args.skills_cmd, getattr(args, "name", "")))
+            print(
+                skills_command(
+                    cfg,
+                    args.skills_cmd,
+                    getattr(args, "name", ""),
+                ),
+            )
         elif args.cmd == "subagents":
-            print(subagents_command(cfg, args.subagents_cmd, getattr(args, "name", "")))
+            print(
+                subagents_command(
+                    cfg,
+                    args.subagents_cmd,
+                    getattr(args, "name", ""),
+                ),
+            )
         else:
             print(summarize_trace(cfg, args.trace_id))
     except RuntimeError as exc:
         raise SystemExit(f"error: {exc}") from exc
 
 
-def skills_command(cfg: Config, command: str, name: str = "") -> str:
+def skills_command(
+    cfg: Config,
+    command: str,
+    name: str = "",
+) -> str:
     """Печатаем найденные Agent Skills и диагностику их `SKILL.md`."""
 
     index = discover_skills(cfg)
@@ -127,8 +145,7 @@ def skills_command(cfg: Config, command: str, name: str = "") -> str:
         for skill_name in index.names():
             skill = index.skills[skill_name]
             lines.append(
-                f"- {skill.name}: {skill.description} "
-                f"({skill.location(cfg.root)})"
+                f"- {skill.name}: {skill.description} ({skill.location(cfg.root)})"
             )
         return "\n".join(lines)
     if command == "show":
@@ -167,12 +184,8 @@ def skills_command(cfg: Config, command: str, name: str = "") -> str:
         lines = [f"skills: {len(index.skills)}"]
         for diagnostic in index.diagnostics:
             item = diagnostic.as_dict(cfg.root)
-            lines.append(
-                f"{item['severity']}: {item['path']}: {item['message']}"
-            )
-        errors = [
-            item for item in index.diagnostics if item.severity == "error"
-        ]
+            lines.append(f"{item['severity']}: {item['path']}: {item['message']}")
+        errors = [item for item in index.diagnostics if item.severity == "error"]
         if errors:
             lines.append(f"errors: {len(errors)}")
         else:
@@ -182,7 +195,8 @@ def skills_command(cfg: Config, command: str, name: str = "") -> str:
 
 
 def subagents_command(cfg: Config, command: str, name: str = "") -> str:
-    """Печатаем найденных markdown-субагентов и диагностику их frontmatter."""
+    """Обработчик команд субагента. Выводит в терминал найденных 
+       markdown-субагентов и диагностику их YAML-заголовков."""
 
     index = discover_subagents(cfg)
     if command == "list":
@@ -193,7 +207,8 @@ def subagents_command(cfg: Config, command: str, name: str = "") -> str:
             subagent = index.subagents[subagent_name]
             lines.append(
                 f"- {subagent.name}: {subagent.description} "
-                f"({subagent.profile}; {subagent.source}; {subagent.location})"
+                f"({subagent.profile}; {subagent.source}; "
+                f"{subagent.location})"
             )
         return "\n".join(lines)
     if command == "show":
@@ -211,7 +226,9 @@ def subagents_command(cfg: Config, command: str, name: str = "") -> str:
         if subagent.max_turns:
             lines.append(f"max_turns: {subagent.max_turns}")
         if subagent.context_max_tokens:
-            lines.append(f"context_max_tokens: {subagent.context_max_tokens}")
+            lines.append(
+                f"context_max_tokens: {subagent.context_max_tokens}",
+            )
         if subagent.metadata:
             lines.append("metadata:")
             for key, value in sorted(subagent.metadata.items()):
@@ -222,10 +239,10 @@ def subagents_command(cfg: Config, command: str, name: str = "") -> str:
         lines = [f"subagents: {len(index.subagents)}"]
         for diagnostic in index.diagnostics:
             item = diagnostic.as_dict()
-            lines.append(f"{item['severity']}: {item['path']}: {item['message']}")
-        errors = [
-            item for item in index.diagnostics if item.severity == "error"
-        ]
+            lines.append(
+                f"{item['severity']}: {item['path']}: {item['message']}",
+            )
+        errors = [item for item in index.diagnostics if item.severity == "error"]
         if errors:
             lines.append(f"errors: {len(errors)}")
         else:
