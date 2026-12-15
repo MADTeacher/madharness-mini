@@ -1,4 +1,4 @@
-"""Сводки локальных trace-файлов субагентов."""
+"""Сводки локальных трасс субагентов."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ from typing import Any
 
 
 def trace_path_for_observation(path: Path, root: Path) -> str:
-    """Показываем путь trace относительно workspace/cwd, если возможно."""
+    """Показываем путь к трассе относительно рабочей области или текущего
+    каталога, если это возможно."""
 
-    # путь относительно root, если возможно
+    # путь относительно root, если это возможно
     try:
         return str(path.relative_to(root))
     except ValueError:
@@ -41,40 +42,51 @@ def summarize_subagent_trace(path: Path) -> dict[str, Any]:
     }
 
 
-def changed_files_from_events(events: list[dict[str, Any]]) -> list[str]:
-    """Достаём изменённые пути из args write_file/apply_patch в локальном trace."""
+def changed_files_from_events(
+    events: list[dict[str, Any]],
+) -> list[str]:
+    """Достаём пути изменённых файлов из аргументов `write_file` и `apply_patch`
+    в локальной трассе."""
 
     changed: list[str] = []
     for event in events:
-        # только tool_observation описывают файлы
+        # файлы меняют только события tool_observation
         if event.get("event") != "tool_observation":
             continue
         tool = event.get("tool")
         args = event.get("args")
         if not isinstance(args, dict):
             continue
-        # write_file добавляет один путь
-        if tool == "write_file" and isinstance(args.get("path"), str):
+        # извлекаем пути к файлам, которые правились write_file 
+        if tool == "write_file" and isinstance(
+            args.get("path"),
+            str,
+        ):
             changed.append(args["path"])
-        # apply_patch извлекает пути из патча
-        if tool == "apply_patch" and isinstance(args.get("patch"), str):
+        # извлекаем пути из событий применения apply_patch
+        if tool == "apply_patch" and isinstance(
+            args.get("patch"),
+            str,
+        ):
             changed.extend(_paths_from_patch(args["patch"]))
-    # уникальный отсортированный список
+    # возвращаем отсортированный список, не содержащий повторений
     return sorted(set(changed))
 
 
 def _read_trace_events(path: Path) -> list[dict[str, Any]]:
-    """Читаем JSONL trace без падения из-за одной битой строки."""
+    """Читаем трассу в формате JSONL без падения из-за одной битой строки."""
 
     events: list[dict[str, Any]] = []
-    # нет файла — пустой список
-    if not path.exists():
+    if not path.exists():     # нет файла – возвращаем пустой список
         return events
+
     # читаем JSONL построчно
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.strip():
+    for line in path.read_text(
+        encoding="utf-8",
+        errors="replace",
+    ).splitlines():
+        if not line.strip(): # битую строку пропускаем
             continue
-        # битую строку пропускаем
         try:
             event = json.loads(line)
         except json.JSONDecodeError:
@@ -85,11 +97,13 @@ def _read_trace_events(path: Path) -> list[dict[str, Any]]:
 
 
 def _paths_from_patch(patch: str) -> list[str]:
-    """Извлекаем имена файлов из простого apply_patch-текста."""
+    """Извлекаем имена файлов из текста инструмента apply_patch."""
 
     paths: list[str] = []
-    # шаблоны заголовков файлов в патче
-    pattern = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$")
+    # формируем шаблоны заголовков файлов в патче
+    pattern = re.compile(
+        r"^\*\*\* (?:Add|Update|Delete) File: (.+)$",
+    )
     move_pattern = re.compile(r"^\*\*\* Move to: (.+)$")
     for line in patch.splitlines():
         match = pattern.match(line) or move_pattern.match(line)

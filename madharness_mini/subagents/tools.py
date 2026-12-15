@@ -58,27 +58,40 @@ class OrchestratorToolProvider:
             )
         ]
 
-    def delegate(self, ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    def delegate(
+        self,
+        ctx: ToolContext,
+        args: dict[str, Any],
+    ) -> dict[str, Any]:
         """Находим субагента и передаём его функции запуска из loop.py."""
 
-        name = str(args.get("subagent") or "").strip()  # имя субагента из аргументов
+        # берем имя субагента из аргументов
+        name = str(args.get("subagent") or "").strip()
         subagent = self.index.subagents.get(name)
-        # неизвестное имя — ошибка
+        # неизвестное имя приводит к ошибке
         if not subagent:
             return fail("delegate_task", f"unknown subagent: {name}")
-        # передаём запуск функции из loop.py
+
+        # передаём на исполнение запуск функции из loop.py
         return self.runner(ctx, subagent, args)
 
 
-def effective_tools(subagent: Subagent, requested_profile: str = "") -> tuple[str, ...]:
+def effective_tools(
+    subagent: Subagent,
+    requested_profile: str = "",
+) -> tuple[str, ...]:
     """Считаем итоговый список разрешенных инструментов с учётом безопасного понижения прав."""
 
-    # профиль должен быть корректным
+    # профиль должен быть корректным и содержать только read-only и writable
     if requested_profile and requested_profile not in {"read-only", "writable"}:
-        raise RuntimeError(f"invalid requested profile: {requested_profile}")
+        raise RuntimeError(
+            f"invalid requested profile: {requested_profile}",
+        )
     # writable нельзя запросить для read-only роли
     if requested_profile == "writable" and subagent.profile != "writable":
-        raise RuntimeError(f"subagent is not writable: {subagent.name}")
+        raise RuntimeError(
+            f"subagent is not writable: {subagent.name}",
+        )
     tools = list(subagent.tools)
     # read-only вырезает пишущие инструменты
     if requested_profile == "read-only":
@@ -88,7 +101,8 @@ def effective_tools(subagent: Subagent, requested_profile: str = "") -> tuple[st
 
 
 def _delegate_description(index: SubagentIndex) -> str:
-    """Готовим короткое описание delegate_task со списком доступных исполнителей."""
+    """Готовим краткое описание инструмента delegate_task 
+       со списком доступных исполнителей."""
 
     lines = [
         "Delegate a small task to a built-in or project-local subagent.",
