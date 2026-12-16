@@ -62,19 +62,11 @@ def summarize_trace(cfg: Config, trace_id: str) -> str:
         if line.strip()
     ]
     tools = [e for e in events if e.get("event") == "tool_observation"]
-    discovered = [
-        e for e in events if e.get("event") == "skills_discovered"
-    ]
-    activated = [
-        e for e in events if e.get("event") == "skill_activated"
-    ]
-    resources = [
-        e for e in events if e.get("event") == "skill_resource_used"
-    ]
+    discovered = [e for e in events if e.get("event") == "skills_discovered"]
+    activated = [e for e in events if e.get("event") == "skill_activated"]
+    resources = [e for e in events if e.get("event") == "skill_resource_used"]
     reports = [
-        e["context_report"]
-        for e in events
-        if isinstance(e.get("context_report"), dict)
+        e["context_report"] for e in events if isinstance(e.get("context_report"), dict)
     ]
     end = next((e for e in reversed(events) if e.get("event") == "session_end"), {})
     result = str(end.get("result", ""))[:1000]
@@ -95,10 +87,22 @@ def summarize_trace(cfg: Config, trace_id: str) -> str:
             f"resources used {len(resources)}"
         )
     subagents = [
-        e for e in events if str(e.get("event", "")).startswith("subagent_")
+        e
+        for e in events
+        if str(
+            e.get("event", ""),
+        ).startswith("subagent_")
     ]
     if subagents:
-        names = sorted({str(event.get("name")) for event in subagents if event.get("name")})
+        names = sorted(
+            {
+                str(event.get("name"))
+                for event in subagents
+                if event.get(
+                    "name",
+                )
+            },
+        )
         lines.append(
             "subagents: "
             f"events {len(subagents)}; "
