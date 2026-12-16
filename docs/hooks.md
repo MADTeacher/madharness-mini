@@ -135,7 +135,7 @@ events нужны для аудита, логирования и внешней 
 | `after_model_call` | После ответа модели. | `turn`, `message.content_preview`, `message.tool_calls_count`, `message.tools`. |
 | `before_tool_call` | После разбора имени tool и аргументов, до handler. | `turn`, `call_id`, `tool`, `args`. |
 | `after_tool_call` | После observation инструмента. | `turn`, `tool`, `args`, `observation`. |
-| `session_end` | При нормальном финале, max turns или контролируемом вопросе пользователю. | `status`, `turns`, `result_preview`. |
+| `session_end` | При нормальном финале или исчерпании `max_turns`. | `status`, `turns`, `result_preview`. |
 | `session_error` | При ошибке сессии, которую харнесс пробрасывает наружу. | `turn`, `error_type`, `message`. |
 
 `kind` не лежит внутри `data`; он находится рядом с event:
