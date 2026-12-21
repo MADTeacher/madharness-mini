@@ -9,13 +9,13 @@ HOOK_SCHEMA_VERSION = 1  # версия JSON-контракта события
 
 # события, которые харнесс рассылает hooks
 HOOK_EVENTS = {
-    "session_start",
-    "before_model_call",
-    "after_model_call",
-    "before_tool_call",
-    "after_tool_call",
-    "session_end",
-    "session_error",
+    "SessionStart",
+    "PreModelCall",
+    "PostModelCall",
+    "PreToolUse",
+    "PostToolUse",
+    "SessionEnd",
+    "SessionError",
 }
 
 

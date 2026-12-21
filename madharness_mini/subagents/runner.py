@@ -45,7 +45,7 @@ def run_subagent(
     # сообщаем hooks о старте субагента
     if sub_hooks:
         sub_hooks.emit(
-            "session_start",
+            "SessionStart",
             kind="subagent",
             data={
                 "subagent": subagent.name,

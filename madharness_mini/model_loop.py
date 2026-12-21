@@ -80,7 +80,7 @@ def run_model_loop(
         )
         emit_hook(
             hooks,
-            "before_model_call",
+            "PreModelCall",
             kind=kind,
             data={
                 "turn": turn,
@@ -104,7 +104,7 @@ def run_model_loop(
         trace.write("model_call_finished", turn=turn, message=message)
         emit_hook(
             hooks,
-            "after_model_call",
+            "PostModelCall",
             kind=kind,
             data={"turn": turn, "message": model_message_summary(message)},
         )
@@ -115,7 +115,7 @@ def run_model_loop(
             trace.write("session_end", result=result)
             emit_hook(
                 hooks,
-                "session_end",
+                "SessionEnd",
                 kind=kind,
                 data={
                     "status": "done",
@@ -129,7 +129,7 @@ def run_model_loop(
                 name, args = parse_tool_args(call)
                 decision = emit_hook(
                     hooks,
-                    "before_tool_call",
+                    "PreToolUse",
                     kind=kind,
                     data={
                         "turn": turn,
@@ -154,7 +154,7 @@ def run_model_loop(
             trace.write("tool_observation", tool=name, args=args, observation=obs)
             emit_hook(
                 hooks,
-                "after_tool_call",
+                "PostToolUse",
                 kind=kind,
                 data={
                     "turn": turn,
@@ -168,7 +168,7 @@ def run_model_loop(
     trace.write("session_end", result=result)
     emit_hook(
         hooks,
-        "session_end",
+        "SessionEnd",
         kind=kind,
         data={"status": "max_turns", "turns": max_turns, "result_preview": result},
     )
@@ -200,7 +200,7 @@ def emit_session_error(
 
     emit_hook(
         hooks,
-        "session_error",
+        "SessionError",
         kind=kind,
         data={
             "turn": turn,

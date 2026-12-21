@@ -40,7 +40,7 @@ def ask(task: str, cfg: Config) -> tuple[str, Any]:
     trace = Trace(cfg, "ask")
     hooks = HookManager.from_config(cfg, trace)
     hooks.emit(
-        "session_start",
+        "SessionStart",
         kind="ask",
         data={"task_preview": task[:1000], "cwd": str(cfg.cwd)},
     )
@@ -59,7 +59,7 @@ def ask(task: str, cfg: Config) -> tuple[str, Any]:
     context_report = context.report()
     trace.write("model_call_started", tools_count=0, context_report=context_report)
     hooks.emit(
-        "before_model_call",
+        "PreModelCall",
         kind="ask",
         data={"tools_count": 0, "context_report": context_report},
     )
@@ -73,14 +73,14 @@ def ask(task: str, cfg: Config) -> tuple[str, Any]:
     trace.write("model_call_finished", raw=raw)
     message = raw["choices"][0]["message"]
     hooks.emit(
-        "after_model_call",
+        "PostModelCall",
         kind="ask",
         data={"message": model_message_summary(message)},
     )
     content = message.get("content") or ""
     trace.write("session_end", result=content)
     hooks.emit(
-        "session_end",
+        "SessionEnd",
         kind="ask",
         data={"status": "done", "turns": 1, "result_preview": content[:1000]},
     )
@@ -97,7 +97,7 @@ def run_agent(task: str, cfg: Config) -> tuple[str, Any]:
     trace = Trace(cfg, "run")
     hooks = HookManager.from_config(cfg, trace)
     hooks.emit(
-        "session_start",
+        "SessionStart",
         kind="run",
         data={"task_preview": task[:1000], "cwd": str(cfg.cwd)},
     )

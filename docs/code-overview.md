@@ -22,22 +22,22 @@
 
 1. CLI создаёт `Config`.
 2. `run_agent()` создаёт `Trace` и `HookManager`.
-3. Hooks получают `session_start`.
+3. Hooks получают `SessionStart`.
 4. Загружаются skills, subagents и MCP providers.
 5. `base_context()` добавляет встроенный prompt и корневой `AGENTS.md`.
 6. `ToolRegistry` получает встроенные tools, `activate_skill`, `delegate_task`
    и MCP tools из `mcp.json`.
-7. Перед model call вызывается `before_model_call`, после ответа —
-   `after_model_call`.
-8. Если модель вызывает tool, `model_loop.py` вызывает `before_tool_call`.
+7. Перед model call вызывается `PreModelCall`, после ответа —
+   `PostModelCall`.
+8. Если модель вызывает tool, `model_loop.py` вызывает `PreToolUse`.
 9. Если hook блокирует действие, handler не запускается, а модель получает
    fail-observation. Если блокировки нет, `ToolRegistry.call()` выполняет handler.
-10. После observation вызывается `after_tool_call`.
+10. После observation вызывается `PostToolUse`.
 11. При `delegate_task` запускается дочерний loop с отдельным context, role
     prompt, allow-list tools и локальным trace.
 12. Результат субагента возвращается parent как observation.
-13. При нормальном завершении hooks получают `session_end`, при ошибке —
-    `session_error`.
+13. При нормальном завершении hooks получают `SessionEnd`, при ошибке —
+    `SessionError`.
 
 ## Границы субагентов
 
@@ -62,6 +62,6 @@ redaction payload и запись ошибок в trace. Hooks добавляю�
 ## Тестовое покрытие
 
 Основные сценарии hooks лежат в `tests/test_hooks.py`: no-op без конфига,
-блокировка `before_tool_call`, падение hook-процесса и redaction окружения.
+блокировка `PreToolUse`, падение hook-процесса и redaction окружения.
 Остальные `tests/test_*.py` покрывают context, skills, MCP, subagents, policy и
 базовые tools.

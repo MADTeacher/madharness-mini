@@ -25,10 +25,10 @@ Hooks настраиваются в:
 ```
 
 Hook — это локальная command handler, которая получает JSON-событие в stdin.
-События: `session_start`, `before_model_call`, `after_model_call`,
-`before_tool_call`, `after_tool_call`, `session_end`, `session_error`.
+События: `SessionStart`, `PreModelCall`, `PostModelCall`,
+`PreToolUse`, `PostToolUse`, `SessionEnd`, `SessionError`.
 
-Только `before_tool_call` может остановить действие. Для блокировки hook
+Только `PreToolUse` может остановить действие. Для блокировки hook
 возвращает JSON:
 
 ```json
@@ -90,7 +90,7 @@ Hooks пишут собственные события в тот же JSONL trac
 - payload обрезается и проходит redaction очевидных секретов;
 - `MADHARNESS_MINI_*` не наследуются hook-командой автоматически;
 - ошибки audit hooks пишутся в trace и обычно не ломают запуск;
-- блокировка имеет смысл только для `before_tool_call`.
+- блокировка имеет смысл только для `PreToolUse`.
 
 Hooks не заменяют `Policy`. Они добавляют проектные правила поверх общей защиты
 workspace, shell-команд и protected paths.

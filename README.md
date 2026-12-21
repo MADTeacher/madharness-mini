@@ -7,7 +7,7 @@
 >
 > В этой точке harness умеет читать `.madharness-mini/hooks.json`, отправлять
 > JSON-события локальным command hooks, писать hook-аудит в trace и блокировать
-> `before_tool_call` до запуска handler-а. Компактные субагенты из предыдущей
+> `PreToolUse` до запуска handler-а. Компактные субагенты из предыдущей
 > ветки сохранены: `delegate_task` и дочерние traces работают как раньше.
 >
 > Лабораторные работы: [LABS.md](LABS.md)
@@ -34,7 +34,7 @@ MCP, субагентов и hooks.
 - отдельные дочерние traces для запусков субагентов;
 - lifecycle hooks из `.madharness-mini/hooks.json`;
 - redaction payload перед передачей hook-команде;
-- блокировка tool call через `before_tool_call`.
+- блокировка tool call через `PreToolUse`.
 
 ## Быстрый запуск
 
@@ -81,7 +81,7 @@ madharness-mini subagents validate
   "hooks": [
     {
       "id": "deny-shell",
-      "event": "before_tool_call",
+      "event": "PreToolUse",
       "match": { "tool": "run_shell" },
       "command": "python3",
       "args": ["scripts/hooks/deny_shell.py"],
@@ -100,7 +100,7 @@ Hook-команда получает событие в stdin. Если она п
 
 handler инструмента не запускается, а модель получает обычное fail-observation.
 Остальные события нужны для аудита и диагностики; блокировать действие может
-только `before_tool_call`. Если `.madharness-mini/hooks.json` отсутствует, hooks
+только `PreToolUse`. Если `.madharness-mini/hooks.json` отсутствует, hooks
 выключены и запуск ведёт себя как в предыдущей ветке.
 
 ## Project-local субагент

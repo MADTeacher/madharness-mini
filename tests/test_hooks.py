@@ -23,7 +23,7 @@ class HookTests(HarnessTestCase):
         trace = Trace(cfg, "run")
         manager = HookManager.from_config(cfg, trace)
 
-        decision = manager.emit("session_start", kind="run", data={"task": "hello"})
+        decision = manager.emit("SessionStart", kind="run", data={"task": "hello"})
 
         self.assertTrue(decision.ok)
         events = [
@@ -32,7 +32,7 @@ class HookTests(HarnessTestCase):
         ]
         self.assertNotIn("hook_started", [event["event"] for event in events])
 
-    def test_before_tool_call_hook_blocks_before_handler(self):
+    def test_pre_tool_use_hook_blocks_before_handler(self):
         cfg = self.make_cfg()
         hook = cfg.root / "deny_shell.py"
         hook.write_text(
@@ -40,7 +40,7 @@ class HookTests(HarnessTestCase):
                 [
                     "import json, sys",
                     "event = json.load(sys.stdin)",
-                    "assert event['event'] == 'before_tool_call'",
+                    "assert event['event'] == 'PreToolUse'",
                     "assert event['data']['tool'] == 'run_shell'",
                     "print(json.dumps({'ok': False, 'block': 'no shell'}))",
                 ]
@@ -51,7 +51,7 @@ class HookTests(HarnessTestCase):
             cfg,
             {
                 "id": "deny-shell",
-                "event": "before_tool_call",
+                "event": "PreToolUse",
                 "match": {"tool": "run_shell"},
                 "command": sys.executable,
                 "args": [str(hook)],
@@ -118,7 +118,7 @@ class HookTests(HarnessTestCase):
             cfg,
             {
                 "id": "broken",
-                "event": "before_model_call",
+                "event": "PreModelCall",
                 "command": sys.executable,
                 "args": [str(hook)],
                 "cwd": ".",
@@ -160,7 +160,7 @@ class HookTests(HarnessTestCase):
             cfg,
             {
                 "id": "env-check",
-                "event": "session_start",
+                "event": "SessionStart",
                 "command": sys.executable,
                 "args": [str(hook)],
                 "cwd": ".",
@@ -171,7 +171,7 @@ class HookTests(HarnessTestCase):
         manager = HookManager.from_config(cfg, trace)
 
         with patch.dict(os.environ, {"MADHARNESS_MINI_API_KEY": "secret"}):
-            decision = manager.emit("session_start", kind="run", data={})
+            decision = manager.emit("SessionStart", kind="run", data={})
 
         self.assertTrue(decision.ok)
         events = [

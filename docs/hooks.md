@@ -25,8 +25,8 @@ Hooks — это небольшая точка расширения `madharness-
 
 | Файл | Что делает |
 | --- | --- |
-| `madharness_mini/loop.py` | Создаёт `HookManager` в `ask()` и `run_agent()`, отправляет `session_start`, `session_end`, `session_error`, model events для `ask`. |
-| `madharness_mini/model_loop.py` | Отправляет model/tool lifecycle events и применяет блокировку `before_tool_call`. |
+| `madharness_mini/loop.py` | Создаёт `HookManager` в `ask()` и `run_agent()`, отправляет `SessionStart`, `SessionEnd`, `SessionError`, model events для `ask`. |
+| `madharness_mini/model_loop.py` | Отправляет model/tool lifecycle events и применяет блокировку `PreToolUse`. |
 | `madharness_mini/subagents/runner.py` | Передаёт те же hooks в дочерний trace субагента через `with_trace()`. |
 
 ## Поток выполнения
@@ -34,23 +34,23 @@ Hooks — это небольшая точка расширения `madharness-
 ```mermaid
 flowchart TD
     A["ask/run создаёт Trace"] --> B["HookManager читает hooks.json"]
-    B --> C["session_start"]
+    B --> C["SessionStart"]
     C --> D["ContextManager собирает messages"]
-    D --> E["before_model_call"]
+    D --> E["PreModelCall"]
     E --> F["ModelClient.chat"]
-    F --> G["after_model_call"]
+    F --> G["PostModelCall"]
     G --> H{"модель вызвала tool?"}
-    H -- нет --> I["session_end"]
-    H -- да --> J["before_tool_call"]
+    H -- нет --> I["SessionEnd"]
+    H -- да --> J["PreToolUse"]
     J --> K{"hook заблокировал?"}
     K -- да --> L["fail observation: blocked by hook"]
     K -- нет --> M["ToolRegistry.call"]
-    L --> N["after_tool_call"]
+    L --> N["PostToolUse"]
     M --> N
     N --> D
 ```
 
-Главное правило: только `before_tool_call` может остановить действие. Остальные
+Главное правило: только `PreToolUse` может остановить действие. Остальные
 events нужны для аудита, логирования и внешней автоматизации.
 
 Если hook блокирует tool, handler инструмента не запускается. Харнесс создаёт
@@ -66,7 +66,7 @@ events нужны для аудита, логирования и внешней 
 ```
 
 После этого всё идёт штатным путём: observation пишется в trace, отправляется в
-контекст модели как результат tool call, а затем вызывается `after_tool_call`.
+контекст модели как результат tool call, а затем вызывается `PostToolUse`.
 
 ## Формат hooks.json
 
@@ -83,7 +83,7 @@ events нужны для аудита, логирования и внешней 
   "hooks": [
     {
       "id": "deny-shell",
-      "event": "before_tool_call",
+      "event": "PreToolUse",
       "match": { "tool": "run_shell" },
       "command": "python3",
       "args": ["scripts/hooks/deny_shell.py"],
@@ -99,7 +99,7 @@ events нужны для аудита, логирования и внешней 
 | Поле | Обязательность | Смысл |
 | --- | --- | --- |
 | `id` | Да | Короткое безопасное имя для trace. Разрешены ASCII-буквы, цифры, `_`, `-`, `.`. |
-| `event` | Да | Событие харнесса, например `before_tool_call`. |
+| `event` | Да | Событие харнесса, например `PreToolUse`. |
 | `command` | Да | Исполняемая команда. Запускается без shell. |
 | `args` | Нет | Список строковых аргументов. По умолчанию пустой список. |
 | `cwd` | Нет | Рабочий каталог внутри workspace. По умолчанию `"."`. |
@@ -130,13 +130,13 @@ events нужны для аудита, логирования и внешней 
 
 | Event | Когда вызывается | Важные поля `data` |
 | --- | --- | --- |
-| `session_start` | После создания trace и загрузки hooks. | `task_preview`, `cwd`; у субагента также `subagent`, `parent_trace_id`. |
-| `before_model_call` | Перед HTTP-вызовом модели. | `turn`, `tools_count`, `context_report`. |
-| `after_model_call` | После ответа модели. | `turn`, `message.content_preview`, `message.tool_calls_count`, `message.tools`. |
-| `before_tool_call` | После разбора имени tool и аргументов, до handler. | `turn`, `call_id`, `tool`, `args`. |
-| `after_tool_call` | После observation инструмента. | `turn`, `tool`, `args`, `observation`. |
-| `session_end` | При нормальном финале или исчерпании `max_turns`. | `status`, `turns`, `result_preview`. |
-| `session_error` | При ошибке сессии, которую харнесс пробрасывает наружу. | `turn`, `error_type`, `message`. |
+| `SessionStart` | После создания trace и загрузки hooks. | `task_preview`, `cwd`; у субагента также `subagent`, `parent_trace_id`. |
+| `PreModelCall` | Перед HTTP-вызовом модели. | `turn`, `tools_count`, `context_report`. |
+| `PostModelCall` | После ответа модели. | `turn`, `message.content_preview`, `message.tool_calls_count`, `message.tools`. |
+| `PreToolUse` | После разбора имени tool и аргументов, до handler. | `turn`, `call_id`, `tool`, `args`. |
+| `PostToolUse` | После observation инструмента. | `turn`, `tool`, `args`, `observation`. |
+| `SessionEnd` | При нормальном финале или исчерпании `max_turns`. | `status`, `turns`, `result_preview`. |
+| `SessionError` | При ошибке сессии, которую харнесс пробрасывает наружу. | `turn`, `error_type`, `message`. |
 
 `kind` не лежит внутри `data`; он находится рядом с event:
 
@@ -153,7 +153,7 @@ events нужны для аудита, логирования и внешней 
 ```json
 {
   "version": 1,
-  "event": "before_tool_call",
+  "event": "PreToolUse",
   "kind": "run",
   "trace_id": "20260529-171000-abc12345",
   "data": {
@@ -221,7 +221,7 @@ else:
   "hooks": [
     {
       "id": "guard-dangerous-tools",
-      "event": "before_tool_call",
+      "event": "PreToolUse",
       "command": "python3",
       "args": ["scripts/hooks/guard_tool.py"],
       "cwd": ".",
@@ -242,9 +242,9 @@ Hooks пишут события в тот же JSONL trace, что и model/tool
 | `hook_blocked` | Hook вернул `ok: false` или `block`. |
 | `hook_failed` | Hook упал, вернул невалидный JSON, завершился с non-zero code или вышел по timeout. |
 
-Ошибки observe-hooks не ломают запуск. Если `before_model_call` hook упал, trace
+Ошибки observe-hooks не ломают запуск. Если `PreModelCall` hook упал, trace
 получит `hook_failed`, но модель всё равно будет вызвана. Блокировка возможна
-только через валидный JSON-ответ на `before_tool_call`.
+только через валидный JSON-ответ на `PreToolUse`.
 
 В trace tool call с блокировкой выглядит как обычное `tool_observation` с
 `ok=false` и `hook_blocked=true`. Это важно: модель не получает отдельный новый
@@ -259,7 +259,7 @@ Hooks пишут события в тот же JSONL trace, что и model/tool
 - дочерний trace видит `kind: "subagent"` в hook events;
 - `match: { "kind": "subagent" }` позволяет писать правила только для
   субагентов;
-- block в дочернем `before_tool_call` работает так же, как в parent loop.
+- block в дочернем `PreToolUse` работает так же, как в parent loop.
 
 ## Безопасность
 
@@ -291,15 +291,15 @@ shell-команды. Hooks добавляют проектные правила
 | Hook завершился с non-zero code | Пишется `hook_failed`, запуск продолжается. |
 | Hook вернул невалидный JSON | Пишется `hook_failed`, запуск продолжается. |
 | Hook превысил timeout | Пишется `hook_failed`, запуск продолжается. |
-| Hook вернул `ok: false` на `before_tool_call` | Tool handler не запускается, модель получает fail-observation. |
-| Hook вернул `ok: false` на другом событии | Manager запишет `hook_blocked`, но сейчас это имеет смысл только как диагностика; врезки, кроме `before_tool_call`, не меняют ход выполнения. |
+| Hook вернул `ok: false` на `PreToolUse` | Tool handler не запускается, модель получает fail-observation. |
+| Hook вернул `ok: false` на другом событии | Manager запишет `hook_blocked`, но сейчас это имеет смысл только как диагностика; врезки, кроме `PreToolUse`, не меняют ход выполнения. |
 
 ## Что проверять тестами
 
 Минимальный набор сценариев уже покрыт в `tests/test_hooks.py`:
 
 - без `hooks.json` manager работает как no-op;
-- `before_tool_call` блокирует tool до вызова handler;
+- `PreToolUse` блокирует tool до вызова handler;
 - падение hook-процесса пишется в trace и не ломает `ask`;
 - hook не наследует `MADHARNESS_MINI_API_KEY`.
 
