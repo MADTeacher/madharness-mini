@@ -1,4 +1,4 @@
-"""Пользовательские hooks для событий ask/run."""
+"""Пользовательские хуки для событий ask/run."""
 
 from .manager import HookManager
 from .types import HookDecision, HookEvent, HookProvider

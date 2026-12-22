@@ -1,4 +1,4 @@
-"""Чтение `.madharness-mini/hooks.json` с пользовательскими command hooks."""
+"""Чтение `.madharness-mini/hooks.json` с пользовательскими хуками-командами."""
 
 from __future__ import annotations
 
@@ -14,45 +14,60 @@ from .types import HOOK_EVENTS
 
 @dataclass(frozen=True)
 class CommandHookConfig:
-    """Один пользовательский hook, запускаемый как локальная команда."""
+    """Один пользовательский хук, запускаемый как локальная команда."""
 
-    id: str  # идентификатор hook
-    event: str  # событие, на которое реагирует
-    match: dict[str, Any]  # условия совпадения по data
-    command: str  # команда для запуска
-    args: list[str]  # аргументы командной строки
-    cwd: Path  # рабочая директория
-    env: dict[str, str]  # переменные окружения
-    timeout_seconds: float  # timeout в секундах
+    id: str
+    event: str
+    match: dict[str, Any]  # список — вхождение, скаляр — равенство
+    command: str
+    args: list[str]
+    cwd: Path
+    env: dict[str, str]
+    timeout_seconds: float
 
 
-def load_command_hook_configs(cfg: Config, policy: Policy) -> list[CommandHookConfig]:
-    """Читаем hooks.json; отсутствие файла означает, что hooks выключены."""
+def load_command_hook_configs(
+    cfg: Config,
+    policy: Policy,
+) -> list[CommandHookConfig]:
+    """Загружаем хуки-команды из hooks.json.
 
-    # путь к файлу hooks.json
+    Отсутствие файла – сигнал о том, что хуки отключены. Если файл
+    есть, но структура или хотя бы одной записи не проходит проверку,
+    бросаем RuntimeError.
+    """
+
     path = cfg.state_dir / "hooks.json"
-    # нет файла — hooks выключены
     if not path.exists():
         return []
-    # пытаемся загрузить конфигурацию из файла
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"invalid hooks config JSON: {path}: {exc}") from exc
-    # корнем должен быть объект
+        raise RuntimeError(
+            f"invalid hooks config JSON: {path}: {exc}",
+        ) from exc
     if not isinstance(raw, dict):
-        raise RuntimeError("invalid hooks config: top-level value must be object")
-    # список hooks из конфигурации
+        raise RuntimeError(
+            "invalid hooks config: top-level value must be object",
+        )
+    # Если поля hooks нет, считаем, что в файле нет ни одного хука.
     hooks = raw.get("hooks", [])
-    # hooks должны быть списком
     if not isinstance(hooks, list):
-        raise RuntimeError("invalid hooks config: hooks must be list")
-    configs = []  # инициализируем список конфигураций
-    # перебираем hooks с порядковым номером
+        raise RuntimeError(
+            "invalid hooks config: hooks must be list",
+        )
+
+    configs = []
+    # Нумерация с единицы нужна для текста ошибки, поэтому 
+    # номер должен совпадать с порядком записи в hooks.json.
     for index, item in enumerate(hooks, 1):
         if not isinstance(item, dict):
-            raise RuntimeError(f"invalid hook #{index}: expected object")
-        # выключенный hook пропускаем
+            raise RuntimeError(
+                f"invalid hook #{index}: expected object",
+            )
+        # Поле enabled должно быть именно True. Если его нет, по умолчанию
+        # считаем, что хук включен
+
         if item.get("enabled", True) is not True:
             continue
         configs.append(_parse_hook_config(index, item, policy))
@@ -64,47 +79,59 @@ def _parse_hook_config(
     item: dict[str, Any],
     policy: Policy,
 ) -> CommandHookConfig:
-    """Проверяем один hook до запуска внешней команды."""
+    """Проверяем одну запись хука и превращаем ее в 
+       экземпляр CommandHookConfig."""
 
-    # идентификатор hook
     hook_id = item.get("id")
     if not isinstance(hook_id, str) or not _safe_hook_id(hook_id):
-        raise RuntimeError(f"invalid hook #{index}: id must be non-empty safe string")
-    # событие должно быть известным
+        raise RuntimeError(
+            f"invalid hook #{index}: id must be non-empty safe string",
+        )
     event = item.get("event")
     if not isinstance(event, str) or event not in HOOK_EVENTS:
         allowed = ", ".join(sorted(HOOK_EVENTS))
-        raise RuntimeError(f"invalid hook {hook_id}: event must be one of: {allowed}")
-    # команда должна быть непустой
+        raise RuntimeError(
+            f"invalid hook {hook_id}: event must be one of: {allowed}",
+        )
     command = item.get("command")
     if not isinstance(command, str) or not command.strip():
-        raise RuntimeError(f"invalid hook {hook_id}: command must be non-empty string")
-    # аргументы командной строки
+        raise RuntimeError(
+            f"invalid hook {hook_id}: command must be non-empty string",
+        )
     raw_args = item.get("args", [])
     if not isinstance(raw_args, list) or not all(
         isinstance(arg, str) for arg in raw_args
     ):
-        raise RuntimeError(f"invalid hook {hook_id}: args must be list of strings")
-    # рабочая директория
+        raise RuntimeError(
+            f"invalid hook {hook_id}: args must be list of strings",
+        )
     raw_cwd = item.get("cwd", ".")
     if not isinstance(raw_cwd, str):
-        raise RuntimeError(f"invalid hook {hook_id}: cwd must be string")
-    # проверяем директорию по политике
+        raise RuntimeError(
+            f"invalid hook {hook_id}: cwd must be string",
+        )
+
+    # cwd подчиняется той же политике путей, что и файловые инструменты 
+    # харнесса, поэтому выход за пределы рабочей области или нахождение 
+    # скрипта хука в запрещенной политиками директории приведет к 
+    # выбросу RuntimeError
     cwd, error = policy.safe_path(raw_cwd)
     if error:
         raise RuntimeError(f"invalid hook {hook_id}: {error}")
     if cwd is None or not cwd.exists() or not cwd.is_dir():
-        raise RuntimeError(f"invalid hook {hook_id}: cwd is not a directory")
+        raise RuntimeError(
+            f"invalid hook {hook_id}: cwd is not a directory",
+        )
 
-    # переменные окружения
     raw_env = item.get("env", {})
     if not isinstance(raw_env, dict) or not all(
         isinstance(key, str) and isinstance(value, str)
         for key, value in raw_env.items()
     ):
-        raise RuntimeError(f"invalid hook {hook_id}: env must be object of strings")
+        raise RuntimeError(
+            f"invalid hook {hook_id}: env must be object of strings",
+        )
 
-    # условия совпадения
     raw_match = item.get("match", {})
     if not isinstance(raw_match, dict) or not all(
         isinstance(key, str) and _valid_match_value(value)
@@ -114,8 +141,9 @@ def _parse_hook_config(
             f"invalid hook {hook_id}: match must be object with scalar values"
         )
 
-    # timeout в секундах
     timeout = item.get("timeout_seconds", 5)
+    # так как True – подкласс int, отсекаем булево значение еще
+    # до проверки на число
     if (
         isinstance(timeout, bool)
         or not isinstance(timeout, int | float)
@@ -125,7 +153,6 @@ def _parse_hook_config(
             f"invalid hook {hook_id}: timeout_seconds must be positive number"
         )
 
-    # возвращаем конфигурацию текущего hook
     return CommandHookConfig(
         id=hook_id,
         event=event,
@@ -139,22 +166,30 @@ def _parse_hook_config(
 
 
 def _safe_hook_id(value: str) -> bool:
-    """Делаем id пригодным для trace и сообщений об ошибках."""
+    """Делаем идентификатор пригодным для записи в трассу и его использовании
+       в сообщениях об ошибках."""
 
     return bool(value.strip()) and all(
-        char.isascii() and (char.isalnum() or char in {"_", "-", "."})
-        for char in value
+        char.isascii() and (char.isalnum() or char in {"_", "-", "."}) for char in value
     )
 
 
 def _valid_match_value(value: Any) -> bool:
-    """Разрешаем простые exact-match значения без вложенного языка правил."""
+    """Разрешаем простые значения чтобы не заморачиваться с заведением в 
+       харнессе вложенного языка правил. Будем тупо сравнивать на точное 
+       совпадение"""
+
 
     scalar = str | int | float | bool
-    # разрешены скаляры и None
     if value is None or isinstance(value, scalar):
         return True
-    # список — только из скаляров
     if isinstance(value, list):
-        return all(item is None or isinstance(item, scalar) for item in value)
+        return all(
+            item is None
+            or isinstance(
+                item,
+                scalar,
+            )
+            for item in value
+        )
     return False

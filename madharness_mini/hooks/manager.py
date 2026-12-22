@@ -1,4 +1,4 @@
-"""Синхронный dispatcher пользовательских hooks."""
+"""Синхронный диспетчер пользовательских хуков."""
 
 from __future__ import annotations
 
@@ -16,23 +16,37 @@ from .types import HookDecision, HookEvent, HookProvider
 
 
 class HookManager:
-    """Вызывает включённые hooks по порядку и пишет их результат в trace.
+    """В порядке очередности вызывает включённые хуки и записывает
+    результаты в трассу.
 
-    Это намеренно маленький dispatcher, а не глобальный event bus: харнесс явно
-    вызывает `emit()` в нескольких lifecycle-точках, а manager синхронно получает
-    первое блокирующее решение.
+    Компонент намеренно реализован как ограниченный диспетчер, а не как
+    глобальная шина событий. Харнесс сам вызывает `emit()` в нескольких
+    точках жизненного цикла, после чего менеджер синхронно получает первое
+    блокирующее решение и прекращает обход остальных хуков.
     """
 
-    def __init__(self, providers: list[HookProvider], trace: Trace | None = None):
-        self.providers = providers  # список hook-провайдеров
-        self.trace = trace  # trace для записи событий
+    def __init__(
+        self,
+        providers: list[HookProvider],
+        trace: Trace | None = None,
+    ):
+        self.providers = providers
+        self.trace = trace
 
     @classmethod
-    def from_config(cls, cfg: Config, trace: Trace | None = None) -> "HookManager":
-        """Строим manager из `.madharness-mini/hooks.json`; без файла будет no-op."""
+    def from_config(
+        cls,
+        cfg: Config,
+        trace: Trace | None = None,
+    ) -> "HookManager":
+        """Создаёт менеджер по файлу `.madharness-mini/hooks.json`.
+
+        Если файла нет, возвращается менеджер без провайдеров: вызовы
+        `emit()` сразу возвращают разрешающее решение и ничего не пишут
+        в трассу.
+        """
 
         policy = Policy(cfg)
-        # читаем конфигурацию hooks.json
         providers = [
             CommandHookProvider(config)
             for config in load_command_hook_configs(cfg, policy)
@@ -40,9 +54,13 @@ class HookManager:
         return cls(providers, trace)
 
     def with_trace(self, trace: Trace | None) -> "HookManager":
-        """Переиспользуем те же hooks в дочернем trace, например у субагента."""
+        """Создаёт менеджер с теми же провайдерами, но другой трассой.
 
-        # те же hooks, другой trace
+        Так события субагента попадают в его локальную трассу, а не в трассу
+        родительского запуска. Список провайдеров копируется, поэтому новый
+        менеджер не разделяет его с исходным.
+        """
+
         return HookManager(list(self.providers), trace)
 
     def emit(
@@ -52,24 +70,32 @@ class HookManager:
         kind: str,
         data: dict[str, Any] | None = None,
     ) -> HookDecision:
-        """Сообщаем hooks о событии и возвращаем первое блокирующее решение."""
+        """Передает событие хукам и возвращает первое блокирующее решение.
 
-        # без providers нечего вызывать
+        Данные события предварительно проходят через compact_payload, где
+        длинные строки и списки обрезаются, а значения по чувствительным
+        ключам заменяются заглушкой. В событие также записываются вид
+        запуска kind (режим run, ask или subagent) и идентификатор 
+        текущей трассы. Если трасса не передана – идентификатор остается 
+        пустой строкой.
+        Хуки обходятся в порядке очередности, и событие получают только те из 
+        них, для которых matches() вернул True. Первый провайдер, вернувший
+        ok=False останавливает обход и возвращается либо значение по 
+        умолчанию (даем добро на операцию), либо явная блокировка события.
+        """
+
         if not self.providers:
             return HookDecision()
-        # собираем событие с компактным payload
         event = HookEvent(
             name=name,
             kind=kind,
             trace_id=self.trace.id if self.trace else "",
             data=compact_payload(data or {}),
         )
-        # перебираем подходящие providers
         for provider in self.providers:
             if not provider.matches(event):
                 continue
             decision = self._handle_provider(provider, event)
-            # первое блокирующее решение возвращаем
             if not decision.ok:
                 return decision
         return HookDecision()
@@ -79,21 +105,27 @@ class HookManager:
         provider: HookProvider,
         event: HookEvent,
     ) -> HookDecision:
-        """Выполняем один hook и превращаем его сбои в trace, не ломая run."""
+        """Вызывает один хук и записывает результат его работы в трассу.
 
-        started = time.monotonic()  # засекаем время выполнения
-        # пишем событие старта
+        Перед вызовом хука записывается событие hook_started, после него –
+        hook_finished, hook_blocked или hook_failed. Исключение не
+        прерывает текущий запуск и сохраняется в трассу, после чего
+        возвращается разрешающее решение и обход провайдеров продолжается.
+        Длительность вызова измеряется в миллисекундах. """
+
+
+        # time.monotonic() не зависит от изменения системных часов, поэтому
+        # выбран именно этот способ измерения длительности.
+        started = time.monotonic()
         self._write(
             "hook_started",
             hook=provider.id,
             hook_event=event.name,
             kind=event.kind,
         )
-        # выполняем hook
         try:
             decision = provider.handle(event)
         except Exception as exc:
-            # сбой не ломает run, пишем в trace
             self._write(
                 "hook_failed",
                 hook=provider.id,
@@ -102,8 +134,9 @@ class HookManager:
                 error=clipped(str(exc), 1000),
                 elapsed_ms=_elapsed_ms(started),
             )
+            # Ошибка уже в трассе: сбой хука не блокирует действие,
+            # поэтому по умолчанию возвращаем разрешение на операцию
             return HookDecision()
-        # успешное решение пишем и возвращаем
         if decision.ok:
             self._write(
                 "hook_finished",
@@ -114,7 +147,6 @@ class HookManager:
                 elapsed_ms=_elapsed_ms(started),
             )
             return decision
-        # блокировку пишем и возвращаем
         self._write(
             "hook_blocked",
             hook=provider.id,
@@ -127,14 +159,20 @@ class HookManager:
         return decision
 
     def _write(self, event: str, **data: Any) -> None:
-        """Пишем hook-события в общий JSONL trace, если trace есть."""
+        """Записывает событие в трассу, если она была передана менеджеру.
 
-        # пишем только при наличии trace
+        Если trace равен `None`, вызов ничего не делает и 
+        менеджер продолжает работать без журналирования. """
+
         if self.trace:
             self.trace.write(event, **data)
 
 
 def _elapsed_ms(started: float) -> int:
-    """Показываем длительность hook без лишней точности."""
+    """Возвращает длительность выполнения в миллисекундах.
+
+    Дробную часть отбрасываем, поскольку для журнала такая точность
+    избыточна.
+    """
 
     return int((time.monotonic() - started) * 1000)

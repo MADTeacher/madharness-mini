@@ -32,7 +32,10 @@ def call_model_with_rate_limit_retry(
         return client.chat(messages, tools)
     except ModelRateLimitError as exc:
         wait_seconds = exc.retry_after_seconds
-        if wait_seconds is not None and 0 < wait_seconds <= RATE_LIMIT_RETRY_MAX_SECONDS:
+        if (
+            wait_seconds is not None
+            and 0 < wait_seconds <= RATE_LIMIT_RETRY_MAX_SECONDS
+        ):
             trace.write(
                 "model_rate_limit_retry",
                 **trace_data,
@@ -78,6 +81,9 @@ def run_model_loop(
             tools_count=len(tool_schemas),
             context_report=context_report,
         )
+
+        # передаем управление хуку, который работает 
+        # с событием PreModelCall  и ждем его завершения
         emit_hook(
             hooks,
             "PreModelCall",
@@ -102,17 +108,26 @@ def run_model_loop(
         context.mark_request_sent()
         message = raw["choices"][0]["message"]
         trace.write("model_call_finished", turn=turn, message=message)
+
+        # передаем управление хуку, который работает 
+        # с событием PostModelCall  и ждем его завершения
         emit_hook(
             hooks,
             "PostModelCall",
             kind=kind,
-            data={"turn": turn, "message": model_message_summary(message)},
+            data={
+                "turn": turn,
+                "message": model_message_summary(message),
+            },
         )
         context.record_assistant(message)
         calls = message.get("tool_calls") or []
         if not calls:
             result = message.get("content") or ""
             trace.write("session_end", result=result)
+
+            # передаем управление хуку, который работает 
+            # с событием SessionEnd  и ждем его завершения
             emit_hook(
                 hooks,
                 "SessionEnd",
@@ -123,7 +138,11 @@ def run_model_loop(
                     "result_preview": result[:1000],
                 },
             )
-            return {"status": "done", "result": result, "turns": turn + 1}
+            return {
+                "status": "done",
+                "result": result,
+                "turns": turn + 1,
+            }
         for call in calls:
             try:
                 name, args = parse_tool_args(call)
@@ -151,7 +170,12 @@ def run_model_loop(
                 obs = fail(name, f"invalid tool call: {exc}")
             followup_messages = obs.pop("_followup_messages", [])
             apply_hidden_observation_effects(context, trace, obs)
-            trace.write("tool_observation", tool=name, args=args, observation=obs)
+            trace.write(
+                "tool_observation",
+                tool=name,
+                args=args,
+                observation=obs,
+            )
             emit_hook(
                 hooks,
                 "PostToolUse",
@@ -163,16 +187,28 @@ def run_model_loop(
                     "observation": obs,
                 },
             )
-            context.record_tool_result(call, obs, followup_messages)
+            context.record_tool_result(
+                call,
+                obs,
+                followup_messages,
+            )
     result = "Agent stopped: max_turns exceeded."
     trace.write("session_end", result=result)
     emit_hook(
         hooks,
         "SessionEnd",
         kind=kind,
-        data={"status": "max_turns", "turns": max_turns, "result_preview": result},
+        data={
+            "status": "max_turns",
+            "turns": max_turns,
+            "result_preview": result,
+        },
     )
-    return {"status": "max_turns", "result": result, "turns": max_turns}
+    return {
+        "status": "max_turns",
+        "result": result,
+        "turns": max_turns,
+    }
 
 
 def emit_hook(
@@ -182,7 +218,7 @@ def emit_hook(
     kind: str,
     data: dict[str, Any],
 ) -> HookDecision:
-    """Вызываем hooks, если manager подключён к этому запуску."""
+    """Вызываем хуки, если у текущей сессии есть экземпляр HookManager"""
 
     if hooks is None:
         return HookDecision()
@@ -196,7 +232,7 @@ def emit_session_error(
     *,
     turn: int | None = None,
 ) -> None:
-    """Сообщаем пользовательским hooks об ошибке сессии."""
+    """Сообщаем пользовательским хукам об ошибке в агентской сессии."""
 
     emit_hook(
         hooks,

@@ -1,4 +1,4 @@
-"""Запуск делегированного agent loop для markdown-субагентов."""
+"""Запуск делегированного агентского цикла для субагентов."""
 
 from __future__ import annotations
 
@@ -26,23 +26,32 @@ def run_subagent(
     args: dict[str, Any],
     hooks: HookManager | None = None,
 ) -> dict[str, Any]:
-    """Запускаем делегированный agent loop с локальным trace и своим allow-list."""
+    """Запускаем делегированный агентский цикл с локальной трассой и
+    своим списком доступных субагенту инструментов."""
 
-    task = str(args.get("task") or "").strip()  # задача субагента из аргументов
-    # пустая задача — сразу ошибка
+    # извлекаем поставленную главным агентом задачу
+    task = str(args.get("task") or "").strip()
+    # если задачи нет — возвращаем ошибку
     if not task:
         return fail("delegate_task", "empty subagent task", subagent=subagent.name)
-    requested_profile = str(args.get("profile") or "").strip()  # профиль, запрошенный родителем
-    # считаем итоговый allow-list tools
+    # извлекаем профиль, запрошенный родителем
+    requested_profile = str(args.get("profile") or "").strip()
+    # подготавливаем итоговый список разрешенных инструментов
     try:
         allowed_tools = effective_tools(subagent, requested_profile)
     except RuntimeError as exc:
         return fail("delegate_task", str(exc), subagent=subagent.name)
-    # локальный trace субагента
+    # Формируем локальную трассу для записи сессии субагента
     sub_trace = parent_trace.child("subagent", f"subagent-{subagent.name}")
-    # hooks переключаем на дочерний trace
+
+    # при наличии хуков их менеджер получает локальную трассу, благодаря чему
+    # события хуков субагента не смешиваются с событиями
+    # родительской сессии
     sub_hooks = hooks.with_trace(sub_trace) if hooks else None
-    # сообщаем hooks о старте субагента
+
+    # если менеджер хуков передан, он получает событие SessionStart с
+    # источником запуска "subagent". В данных события указаны
+    # имя роли, фрагмент задачи и идентификатор родительской трассы
     if sub_hooks:
         sub_hooks.emit(
             "SessionStart",
@@ -53,8 +62,9 @@ def run_subagent(
                 "parent_trace_id": parent_trace.id,
             },
         )
-    trace_path = trace_path_for_observation(sub_trace.path, cfg.cwd)  # путь trace для observation
-    # пишем событие старта в родительский trace
+    # путь к трассе для наблюдения
+    trace_path = trace_path_for_observation(sub_trace.path, cfg.cwd)
+    # добавляем событие старта субагента в родительскую трассу
     parent_trace.write(
         "subagent_started",
         name=subagent.name,
@@ -62,7 +72,7 @@ def run_subagent(
         trace_id=sub_trace.id,
         trace_path=trace_path,
     )
-    # запускаем делегированный loop
+    # запускаем субагента
     try:
         loop_result = _run_subagent_loop(
             cfg,
@@ -75,7 +85,7 @@ def run_subagent(
             sub_hooks,
         )
     except RuntimeError as exc:
-        # фиксируем ошибку в trace и возвращаем fail
+        # фиксируем ошибку в трассе и возвращаем неуспешный результат
         parent_trace.write(
             "subagent_failed",
             name=subagent.name,
@@ -83,6 +93,10 @@ def run_subagent(
             trace_path=trace_path,
             error=str(exc),
         )
+
+        # при наличии менеджера хуков ошибка субагента дополнительно
+        # передается им как событие SessionError с типом источника
+        # события – "subagent"
         if sub_hooks:
             emit_session_error(sub_hooks, "subagent", exc)
         return fail(
@@ -92,8 +106,9 @@ def run_subagent(
             subagent_trace_id=sub_trace.id,
             subagent_trace_path=trace_path,
         )
-    summary = summarize_subagent_trace(sub_trace.path)  # сводка локальной трассы
-    # пишем событие завершения в trace
+    # формируем итоговую сводку на основе записей в локальной трассе
+    summary = summarize_subagent_trace(sub_trace.path)
+    # добавляем в родительскую трассу событие о завершении работы субагента
     parent_trace.write(
         "subagent_finished",
         name=subagent.name,
@@ -103,7 +118,7 @@ def run_subagent(
         turns=loop_result["turns"],
         trace_summary=summary["summary"],
     )
-    # общие поля для всех исходов
+    # поля результата, общие для успешного и неуспешного завершения цикла
     base = {
         "subagent": subagent.name,
         "status": loop_result["status"],
@@ -121,7 +136,7 @@ def run_subagent(
             answer=loop_result["result"],
             **base,
         )
-    # любой другой статус — неудача
+    # когда что-то пошло не так
     return fail(
         "delegate_task",
         str(loop_result["result"]),
@@ -139,7 +154,8 @@ def _run_subagent_loop(
     allowed_tools: tuple[str, ...],
     hooks: HookManager | None = None,
 ) -> dict[str, Any]:
-    """Готовим контекст и tools одного субагента, затем запускаем общий loop."""
+    """Готовим контекст и инструменты одного субагента,
+    затем запускаем его агентский цикл."""
 
     # лимит контекста субагента
     context_max_tokens = subagent.context_max_tokens or int(
@@ -150,9 +166,9 @@ def _run_subagent_loop(
     # добавляем родительский контекст к задаче
     if parent_context:
         delegated_task = f"{task}\n\n# Parent context\n\n{parent_context}"
-    # базовый контекст из задачи
+    # извлекаем базовый контекст из задачи
     context = base_context(cfg, delegated_task, max_tokens=context_max_tokens)
-    # добавляем prompt субагента как system-фрагмент
+    # добавляем промпт субагента как системный фрагмент
     context.add_fragment(
         ContextFragment(
             id=f"subagent:{subagent.name}",
@@ -162,7 +178,7 @@ def _run_subagent_loop(
             placement="system",
         )
     )
-    # реестр инструментов с allow-list
+    # формируем реестр доступных субагенту инструментов
     registry = ToolRegistry(
         cfg,
         trace=trace,
@@ -171,9 +187,15 @@ def _run_subagent_loop(
         write_scope_description=_subagent_write_scope_description(subagent),
     )
     try:
-        # лимит ходов субагента
-        max_turns = subagent.max_turns or int(cfg.data.get("subagent_max_turns", 10))
-        # запускаем общий model loop
+        # извлекаем лимит ходов субагента
+        max_turns = subagent.max_turns or int(
+            cfg.data.get("subagent_max_turns", 10),
+        )
+        # и запускаем его агентский цикл
+        
+        # менеджер хуков получает локальную трассу, а тип источника запуска 
+        # – "subagent", что позволяет хукам отличать события 
+        # субагентов от событий сессии главного агента.
         return run_model_loop(
             client,
             trace,
@@ -184,14 +206,15 @@ def _run_subagent_loop(
             kind="subagent",
         )
     finally:
-        registry.close()  # закрываем реестр в любом случае
+        registry.close()  # что бы ни произошло, закрываем реестр
 
 
 def _render_subagent_prompt(subagent: Subagent, allowed_tools: tuple[str, ...]) -> str:
-    """Добавляем к prompt субагента его видимую конфигурацию."""
+    """Добавляем к промпту субагента его видимую конфигурацию."""
 
-    tools = ", ".join(allowed_tools) if allowed_tools else "none"  # список инструментов для показа
-    # собираем видимый prompt субагента
+    # список инструментов для отправки субагенту
+    tools = ", ".join(allowed_tools) if allowed_tools else "none"
+    # собираем системный контекст субагента
     return (
         f"# Subagent: {subagent.name}\n\n"
         f"description: {subagent.description}\n"
@@ -203,16 +226,16 @@ def _render_subagent_prompt(subagent: Subagent, allowed_tools: tuple[str, ...]) 
 
 
 def _subagent_writable_suffixes(subagent: Subagent) -> tuple[str, ...] | None:
-    """Ограничиваем planner markdown-файлами с планом, не трогая остальные роли."""
+    """Ограничиваем работу planner-субагента, разрешив ему записывать
+    только markdown-файлы."""
 
-    # planner пишет только markdown-планы
     if subagent.name == "planner":
         return (".md",)
     return None
 
 
 def _subagent_write_scope_description(subagent: Subagent) -> str:
-    """Даём инструментам понятное сообщение об ограничении записи."""
+    """Даем инструментам понятное сообщение об ограничении записи."""
 
     # сообщение об ограничении записи для planner
     if subagent.name == "planner":

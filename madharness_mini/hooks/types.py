@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 HOOK_SCHEMA_VERSION = 1  # версия JSON-контракта события
 
-# события, которые харнесс рассылает hooks
+# события, которые харнесс рассылает хукам
 HOOK_EVENTS = {
     "SessionStart",
     "PreModelCall",
@@ -21,7 +21,7 @@ HOOK_EVENTS = {
 
 @dataclass(frozen=True)
 class HookEvent:
-    """Одно событие харнесса, которое пользовательский hook получает в stdin."""
+    """Одно событие харнесса, которое пользовательский хук получает в stdin."""
 
     name: str  # имя события
     kind: str  # вид сессии: ask или run
@@ -29,7 +29,7 @@ class HookEvent:
     data: dict[str, Any]  # данные события
 
     def as_dict(self) -> dict[str, Any]:
-        """Передаём hook-скрипту стабильный JSON-контракт события."""
+        """Передаем hook-скрипту стабильный JSON-контракт события."""
 
         # собираем JSON-контракт для hook-скрипта
         return {
@@ -43,7 +43,8 @@ class HookEvent:
 
 @dataclass(frozen=True)
 class HookDecision:
-    """Решение hook: продолжить выполнение или заблокировать действие."""
+    """Решение, которое выносит исполняемый хук (продолжить выполнение 
+       или заблокировать действие)."""
 
     ok: bool = True  # продолжить выполнение
     block: str = ""  # текст блокировки
@@ -51,7 +52,7 @@ class HookDecision:
 
 
 class HookProvider(Protocol):
-    """Минимальный provider, который обрабатывает одно событие hooks."""
+    """Минимальный provider, который обрабатывает одно событие."""
 
     id: str  # идентификатор hook
 
@@ -61,6 +62,6 @@ class HookProvider(Protocol):
         ...
 
     def handle(self, event: HookEvent) -> HookDecision:
-        """Выполняем hook и возвращаем решение для manager-а."""
+        """Выполняем hook и возвращаем принятое на его уровне решение."""
 
         ...

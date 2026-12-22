@@ -57,14 +57,22 @@ def ask(task: str, cfg: Config) -> tuple[str, Any]:
         emit_session_error(hooks, "ask", exc)
         raise
     context_report = context.report()
-    trace.write("model_call_started", tools_count=0, context_report=context_report)
+    trace.write(
+        "model_call_started",
+        tools_count=0,
+        context_report=context_report,
+    )
     hooks.emit(
         "PreModelCall",
         kind="ask",
         data={"tools_count": 0, "context_report": context_report},
     )
     try:
-        raw = call_model_with_rate_limit_retry(ModelClient(cfg), trace, messages)
+        raw = call_model_with_rate_limit_retry(
+            ModelClient(cfg),
+            trace,
+            messages,
+        )
     except RuntimeError as exc:
         trace.write("model_error", error=str(exc))
         trace.write("session_end", result=f"error: {exc}")
@@ -82,7 +90,11 @@ def ask(task: str, cfg: Config) -> tuple[str, Any]:
     hooks.emit(
         "SessionEnd",
         kind="ask",
-        data={"status": "done", "turns": 1, "result_preview": content[:1000]},
+        data={
+            "status": "done",
+            "turns": 1,
+            "result_preview": content[:1000],
+        },
     )
     return content, trace.path
 
@@ -118,7 +130,10 @@ def run_agent(task: str, cfg: Config) -> tuple[str, Any]:
         names=subagent_index.names(),
         diagnostics=[diagnostic.as_dict() for diagnostic in subagent_index.diagnostics],
     )
-    explicit_skills = find_explicit_skill_selection(task, set(skill_index.skills))
+    explicit_skills = find_explicit_skill_selection(
+        task,
+        set(skill_index.skills),
+    )
     if explicit_skills.unknown:
         names = ", ".join(explicit_skills.unknown)
         result = f"error: unknown skill: {names}"
@@ -131,9 +146,14 @@ def run_agent(task: str, cfg: Config) -> tuple[str, Any]:
     context_providers: list[ContextProvider] = []
     tool_providers = []
     if explicit_skills.names:
-        trace.write("skills_auto_selection_disabled", reason="explicit skill marker")
+        trace.write(
+            "skills_auto_selection_disabled",
+            reason="explicit skill marker",
+        )
     else:
-        context_providers.append(SkillCatalogProvider(skill_index, cfg.root))
+        context_providers.append(
+            SkillCatalogProvider(skill_index, cfg.root),
+        )
         tool_providers.append(SkillToolProvider(skill_runtime))
     tool_providers.append(
         OrchestratorToolProvider(
@@ -144,7 +164,7 @@ def run_agent(task: str, cfg: Config) -> tuple[str, Any]:
                 trace,
                 subagent,
                 args,
-                hooks,
+                hooks, # передаем дочернему агенту хуки его родителя
             ),
         )
     )

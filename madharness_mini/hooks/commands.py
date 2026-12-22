@@ -1,4 +1,5 @@
-"""Запуск пользовательских command hooks через subprocess без shell."""
+"""Запуск пользовательских хуков-команд в дочернем процессе
+без командной оболочки."""
 
 from __future__ import annotations
 
@@ -10,7 +11,9 @@ from ..utils import clipped
 from .config import CommandHookConfig
 from .types import HookDecision, HookEvent
 
-# Эти переменные нужны локальным рантаймам, но не раскрывают ключи харнесса.
+# Переменные окружения, которые разрешено наследовать хуку-команде.
+# Они нужны локальным программам, но не относятся к внутренним
+# настройкам харнесса.
 SAFE_INHERITED_ENV = {
     "ComSpec",
     "HOME",
@@ -27,22 +30,32 @@ SAFE_INHERITED_ENV = {
 
 
 class CommandHookProvider:
-    """Адаптирует запись hooks.json к общему HookProvider."""
+    """Реализует интерфейс `HookProvider` для хука-команды
+    из `hooks.json`."""
 
     def __init__(self, config: CommandHookConfig):
-        self.config = config  # конфигурация hook
-        self.id = config.id  # идентификатор hook
+        self.config = config
+        # Идентификатор нужен менеджеру, который записывает события хука
+        # в трассу.
+        self.id = config.id
 
     def matches(self, event: HookEvent) -> bool:
-        """Проверяем event name и простой exact-match по data."""
+        """Определяет, должно ли событие быть передано хуку.
 
-        # событие должно совпадать по имени
+        Имя события должно совпасть со значением поля `event`
+        из конфигурации. Затем каждое условие из `match` сравнивается
+        с соответствующим значением события. Если в условии указан список,
+        достаточно вхождения значения в этот список. Скалярное условие
+        выполняется только при точном равенстве.
+        """
+
         if event.name != self.config.event:
             return False
-        # проверяем каждое условие match
+        # Поля name, kind и trace_id находятся на верхнем уровне события,
+        # а не в его словаре data. Поэтому условие kind читается из
+        # event.kind, а остальные условия — из event.data.
         for key, expected in self.config.match.items():
             actual = event.kind if key == "kind" else event.data.get(key)
-            # список означает вхождение, скаляр — равенство
             if isinstance(expected, list):
                 if actual not in expected:
                     return False
@@ -51,10 +64,18 @@ class CommandHookProvider:
         return True
 
     def handle(self, event: HookEvent) -> HookDecision:
-        """Передаём событие в stdin и читаем JSON-решение из stdout."""
+        """Выполняет хук-команду и преобразует ее вывод в решение.
 
-        payload = json.dumps(event.as_dict(), ensure_ascii=False)  # сериализуем событие для stdin
-        # запускаем команду без shell
+        Событие сериализуется в JSON и передается команде через stdin.
+        Команда запускается в отдельном дочернем процессе без командной
+        оболочки. stdout и stderr перехватываются, а время работы ограничено
+        значением timeout_seconds. По завершении процесса результат из stdout
+        передается в _decision_from_stdout.
+        """
+
+        payload = json.dumps(event.as_dict(), ensure_ascii=False)
+        # Команда и аргументы передаются отдельными элементами списка,
+        # поэтому строка команды не попадает в командную оболочку.
         try:
             proc = subprocess.run(
                 [self.config.command, *self.config.args],
@@ -72,39 +93,43 @@ class CommandHookProvider:
             raise RuntimeError(
                 f"hook timed out after {self.config.timeout_seconds:g}s"
             ) from exc
-        # ненулевой код — ошибка hook
+        # Ненулевой код возврата означает, что хук завершился с ошибкой.
+        # Непустой stderr добавляется к тексту исключения.
         if proc.returncode != 0:
             stderr = clipped((proc.stderr or "").strip(), 1000)
             detail = f"hook exited with code {proc.returncode}"
             if stderr:
                 detail = f"{detail}: {stderr}"
             raise RuntimeError(detail)
-        # разбираем JSON-решение из stdout
         return _decision_from_stdout(proc.stdout)
 
 
 def _decision_from_stdout(stdout: str) -> HookDecision:
-    """Пустой stdout означает allow; JSON stdout может вернуть block/message."""
+    """Преобразует вывод хука из stdout в объект HookDecision.
+
+    Пустой вывод рассматривается как разрешение. В непустом выводе
+    ожидается JSON-объект: поле ok по умолчанию равно True и должно иметь
+    логический тип, а значения block и message приводятся к строкам.
+    Решение является блокирующим, если ok равно False или строка block
+    не пуста. В случае блокировки текстом служит значение block, при его
+    отсутствии текст берется из message, а если пусты оба – 
+    используется строка `blocked by hook`.
+    """
 
     text = stdout.strip()
-    # пустой stdout — разрешаем
     if not text:
         return HookDecision()
-    # парсим JSON-решение
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"invalid hook stdout JSON: {exc}") from exc
-    # решение должно быть объектом
     if not isinstance(raw, dict):
         raise RuntimeError("invalid hook stdout JSON: expected object")
     ok_value = raw.get("ok", True)
-    # поле ok должно быть boolean
     if not isinstance(ok_value, bool):
         raise RuntimeError("invalid hook stdout JSON: ok must be boolean")
     block = str(raw.get("block") or "").strip()
     message = str(raw.get("message") or "").strip()
-    # block или ok=False блокируют действие
     if not ok_value or block:
         return HookDecision(
             ok=False,
@@ -115,14 +140,17 @@ def _decision_from_stdout(stdout: str) -> HookDecision:
 
 
 def _hook_env(explicit: dict[str, str]) -> dict[str, str]:
-    """Передаём hook только безопасный минимум окружения и явный env."""
+    """Формирует окружение дочернего процесса хука.
 
-    # копируем только безопасные переменные
+    Из окружения харнесса наследуются только переменные, перечисленные
+    в `SAFE_INHERITED_ENV`; переменные с префиксом `MADHARNESS_MINI_`
+    исключаются дополнительно. Переменные из `explicit`, заданные в
+    конфигурации хука, перекрывают унаследованные значения.
+    """
     env = {
         key: value
         for key, value in os.environ.items()
         if key in SAFE_INHERITED_ENV and not key.startswith("MADHARNESS_MINI_")
     }
-    # явный env перекрывает наследуемый
     env.update(explicit)
     return env
