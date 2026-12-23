@@ -226,17 +226,6 @@ hooks-конфига.
 uv run -m unittest discover -s tests
 ```
 
-Полезные ручные проверки:
-
-```bash
-uv run madharness-mini subagents list
-uv run madharness-mini subagents show planner
-uv run madharness-mini subagents validate
-uv run madharness-mini hooks validate
-uv run madharness-mini run "Проверь, какие hooks подключены в проекте"
-uv run madharness-mini trace <trace-id>
-```
-
 После выполнения задачи по субагентам проверьте:
 
 - какой набор tools получил ведущий агент;
