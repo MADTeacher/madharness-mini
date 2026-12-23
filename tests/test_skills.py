@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -105,10 +107,23 @@ class SkillTests(HarnessTestCase):
         cfg = self.make_cfg()
         skill_root = cfg.root / ".agents" / "skills" / "docs-writer"
         write_skill(skill_root, "docs-writer")
-        outside = cfg.root / "outside.txt"
-        outside.write_text("secret", encoding="utf-8")
+        outside = cfg.root / "outside"
+        outside.mkdir()
+        (outside / "secret.txt").write_text("secret", encoding="utf-8")
         (skill_root / "references").mkdir()
-        (skill_root / "references" / "outside.txt").symlink_to(outside)
+        link = skill_root / "references" / "outside"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except (NotImplementedError, OSError) as exc:
+            # Windows без Developer Mode/администратора не даёт создать symlink.
+            # Junction не требует привилегий и так же уводит путь за skill root.
+            if os.name != "nt":
+                self.fail(f"cannot create symlink for the test: {exc}")
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+                check=True,
+                capture_output=True,
+            )
         skill = discover_skills(cfg).skills["docs-writer"]
 
         resources = list_skill_resources(skill, cfg.root)
