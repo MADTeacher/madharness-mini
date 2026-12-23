@@ -86,7 +86,7 @@ class SkillRuntime:
             if relative.parts[0] != "SKILL.md":
                 return {
                     "name": name,
-                    "path": str(relative),
+                    "path": relative.as_posix(),
                     "skill_root": skill.root_location(self.cfg.root),
                 }
         return None
@@ -160,12 +160,12 @@ def list_skill_resources(skill: Skill, workspace_root: Path) -> list[SkillResour
             continue
         kind = relative.parts[0] if relative.parts else "file"
         try:
-            workspace_path = str(resolved.relative_to(workspace_root))
+            workspace_path = resolved.relative_to(workspace_root).as_posix()
         except ValueError:
             continue
         resources.append(
             SkillResource(
-                relative_path=str(relative),
+                relative_path=relative.as_posix(),
                 workspace_path=workspace_path,
                 kind=kind,
                 bytes=resolved.stat().st_size,
