@@ -70,7 +70,7 @@ class Skill:
         """Показываем путь к `SKILL.md` так, как его сможет использовать модель."""
 
         try:
-            return str(self.skill_file.relative_to(workspace_root))
+            return self.skill_file.relative_to(workspace_root).as_posix()
         except ValueError:
             return str(self.skill_file)
 
@@ -78,7 +78,7 @@ class Skill:
         """Показываем корень навыка относительно workspace для чтения ресурсов и cwd shell."""
 
         try:
-            return str(self.root.relative_to(workspace_root))
+            return self.root.relative_to(workspace_root).as_posix()
         except ValueError:
             return str(self.root)
 
